@@ -15,7 +15,9 @@ export type ClockResult = { ok: boolean; message: string; name?: string; directi
  */
 export async function clockByToken(m: Mut, token: string, direction?: "in" | "out"): Promise<ClockResult> {
   const raw = token.trim();
-  const qr = raw.startsWith("PLAYROOM-STAFF:") ? raw.slice("PLAYROOM-STAFF:".length) : "";
+  // Badges read "PLAYROOM-STAFF:<code>", but readers can garble the prefix or the ":" (keyboard layout,
+  // caps lock), so match "...STAFF" + any separator + the code. The random code itself is what's checked.
+  const qr = raw.match(/STAFF[^A-Z0-9]*([A-Z0-9]+)$/i)?.[1]?.toUpperCase() ?? "";
   if (!qr) return { ok: false, message: "Badge not recognised" };
   const [e] = await m.rows("employees", "SELECT * FROM employees WHERE qr_token = $1", [qr]);
   if (!e) return { ok: false, message: "Badge not recognised" };
