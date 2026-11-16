@@ -72,7 +72,7 @@ export const logout = (actor: Actor | null) =>
 
 export async function changePassword(m: Mut, current: string, next: string) {
   // passwords live in the real database; a change in the practice copy would sign nobody in
-  if (inPractice()) throw badRequest("Leave practice mode to change your password");
+  if (inPractice()) throw badRequest("You're in practice mode — leave practice mode first (profile menu → Leave practice mode), then change your password");
   const u = await m.tx.one<{ id: string; name: string; password_hash: string }>("SELECT id, name, password_hash FROM users WHERE id = $1", [m.actor.id]);
   if (!u || !(await verifyPassword(current, u.password_hash))) throw badRequest("Current password is incorrect");
   if (!isStrongPassword(next)) throw badRequest("Use 8+ characters with letters and numbers");

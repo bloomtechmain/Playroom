@@ -7,7 +7,7 @@ import { PERMISSION_GROUPS } from "@/lib/permissions";
 import type { Role, User } from "@/lib/types";
 import { cx, fmtDT, suggestUsername, tempPassword, uid } from "@/lib/utils";
 import { Badge, Button, Card, Field, Input, Modal, NoAccess, PageHeader, Select, Table, Tabs, Textarea, Toggle, toast } from "@/components/ui";
-import { Avatar } from "@/components/Shell";
+import { Avatar, PracticeAccountsNotice } from "@/components/Shell";
 
 const NOT_STAFF = "__not_staff";
 const strongPw = (pw: string) => pw.length >= 8 && /\d/.test(pw) && /[A-Za-z]/.test(pw);
@@ -23,6 +23,7 @@ function Inner() {
   return (
     <>
       <PageHeader title="Users & Roles" subtitle="Staff logins, what each role can do, and who can approve what." />
+      <PracticeAccountsNotice what="creating logins, resetting passwords and changing roles" />
       <div className="mb-5"><Tabs value={tab} onChange={setTab} items={[{ value: "users", label: "User accounts" }, { value: "roles", label: "Roles & permissions" }]} /></div>
       {tab === "users" ? <Users /> : <Roles />}
     </>

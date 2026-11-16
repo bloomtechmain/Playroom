@@ -5,7 +5,7 @@ import { useStore, useMe } from "@/lib/store";
 import { fmtDT } from "@/lib/utils";
 import { localDay } from "@/lib/accounting";
 import { Badge, Button, Card, Field, Input, PageHeader, toast } from "@/components/ui";
-import { Avatar } from "@/components/Shell";
+import { Avatar, PracticeAccountsNotice } from "@/components/Shell";
 
 export default function ProfilePage() {
   const me = useMe()!;
@@ -32,6 +32,7 @@ export default function ProfilePage() {
   return (
     <>
       <PageHeader title="My profile" subtitle="Your details and sign-in security." />
+      <PracticeAccountsNotice what="changing your password and profile" />
       {me.mustChangePassword && <div className="mb-5 rounded-2xl border border-sun bg-sun-soft px-4 py-3 text-sm font-bold text-[#8a6510]">You&apos;re using a temporary password. Please set a new one below.</div>}
       <div className="grid gap-5 xl:grid-cols-[1fr_1fr_1fr]">
         <Card title="Profile">

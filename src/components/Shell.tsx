@@ -395,6 +395,26 @@ function PracticeBanner() {
   );
 }
 
+/** Logins, passwords and roles live only in the real data: say so on the screens that change them. */
+export function PracticeAccountsNotice({ what }: { what: string }) {
+  const [on] = useState(isPractice);
+  if (!on) return null;
+  return (
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-lilac bg-lilac-soft px-4 py-3 text-sm font-bold text-[#5b3a99]">
+      <span>You&apos;re in practice mode — {what} only work on the real data.</span>
+      <button
+        onClick={async () => {
+          const err = await practice("leave");
+          if (err) toast(err, "err");
+        }}
+        className="rounded-full bg-white px-3 py-1 text-xs font-bold hover:bg-white/90"
+      >
+        Leave practice mode
+      </button>
+    </div>
+  );
+}
+
 function TempPasswordNotice() {
   const me = useMe();
   const path = usePathname();

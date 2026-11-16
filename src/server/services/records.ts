@@ -9,6 +9,7 @@ import type { CollectionKey, Item } from "../collections";
 import { badRequest, HttpError } from "../http";
 import { diff, type Mut } from "../mutation";
 import { hashPassword, isStrongPassword } from "../password";
+import { inPractice } from "../practice";
 import { parseRecord } from "../recordSchemas";
 import { updateBooking } from "./bookings";
 import { expenseCategories } from "@/lib/accounting";
@@ -48,6 +49,10 @@ export async function saveRecord<K extends CollectionKey>(m: Mut, key: K, input:
   if (!id) throw badRequest("Missing id");
   const self = key === "users" && id === m.actor.id;
   if (!rule || !(rule.perms.some((p) => m.actor.can(p)) || self)) throw deny();
+  // sign-in, passwords and permissions always come from the real database: a login made or reset in the
+  // practice copy would look saved but nobody could sign in with it
+  if ((key === "users" || key === "roles") && inPractice())
+    throw badRequest("Logins, passwords and roles can't be changed in practice mode — leave practice mode first (profile menu → Leave practice mode)");
 
   const existing = await m.find(key, id, { lock: true });
   let saved: Item<K>;
