@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { AlertTriangle, Check, Clock3, Lock, MessageCircle } from "lucide-react";
+import { AlertTriangle, Check, Clock3, Gift, Lock, MessageCircle } from "lucide-react";
 import { useStore, useCan } from "@/lib/store";
 import { useOccupancy, useNow } from "@/lib/hooks";
 import type { RatePlan, Ticket, Zone } from "@/lib/types";
 import { ageOf, cx, fmtTime, money, timeToMin } from "@/lib/utils";
 import { BLOCK_MINUTES, guardianPrice } from "@/lib/pricing";
-import { Badge, Button, Card, Counter, Meter, NoAccess, PageHeader, Select, SetupNeeded, Tabs, toast } from "@/components/ui";
+import { Badge, Button, Card, Counter, Input, Meter, NoAccess, PageHeader, Select, SetupNeeded, Tabs, toast } from "@/components/ui";
 import { CustomerPicker } from "@/components/CustomerPicker";
 import { EntryTicket, PrintModal } from "@/components/Receipts";
 import { entryTicketDoc } from "@/lib/receiptDocs";
@@ -40,6 +40,7 @@ function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone
   const checkIn = useStore((s) => s.checkIn);
   const occ = useOccupancy();
   const now = useNow(20000);
+  const can = useCan();
 
   const [customerId, setCustomerId] = useState<string>();
   const [area, setArea] = useState<Area>(playZones.length ? "play" : "cowork");
@@ -51,6 +52,8 @@ function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone
   const [issued, setIssued] = useState<Ticket[] | null>(null);
   const [issuing, setIssuing] = useState(false);
   const [digital, setDigital] = useState(false);
+  const [free, setFree] = useState(false);
+  const [freeNote, setFreeNote] = useState("");
 
   const options = [
     playZones.length ? { value: "play" as const, label: "Play area" } : null,
@@ -93,17 +96,21 @@ function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone
       childIds: playZone ? kidIds : [],
       adults: playZone ? adults : 0,
       areas: chosen.map((z) => ({ zoneId: z.id, visitors: visitorsIn(z) })),
+      complimentary: free || undefined,
+      compNote: free ? freeNote.trim() || undefined : undefined,
     });
     setIssuing(false);
     if (!tickets) return;
     setIssued(tickets);
-    toast(`${tickets[0].code} checked in at ${fmtTime(tickets[0].checkIn)} — pay at exit`);
+    toast(`${tickets[0].code} checked in at ${fmtTime(tickets[0].checkIn)} — ${free ? "free visit, nothing to pay" : "pay at exit"}`);
   };
 
   const reset = () => {
     setIssued(null);
     selectCustomer(undefined);
     setDigital(false);
+    setFree(false);
+    setFreeNote("");
   };
 
   return (
@@ -218,14 +225,40 @@ function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone
                 <div className="mt-3 flex items-center gap-2 rounded-xl bg-sky-soft px-3 py-2.5 text-sm text-[#3570ad]">
                   <Clock3 size={16} /> Start time <b className="tabular">{fmtTime(now)}</b> — recorded when you check in
                 </div>
-                <p className="mt-3 rounded-xl bg-mint-soft px-3 py-2 text-xs text-[#2f8f72]">
-                  Nothing to pay now. At check-out the time actually spent is charged at the best rate (cash, card, LankaQR, transfer or wallet{customer.points > 0 ? `, or ${customer.points} loyalty points` : ""}).
-                </p>
+                {can("tickets.free") && (
+                  <div className={cx("mt-3 rounded-xl border-2 px-3 py-2.5", free ? "border-lilac bg-lilac-soft" : "border-line bg-white")}>
+                    <label className="flex cursor-pointer items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 text-sm font-bold">
+                        <Gift size={16} /> Free visit — don&apos;t charge
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={free}
+                        onClick={() => setFree(!free)}
+                        className={cx("relative h-6 w-11 shrink-0 rounded-full transition", free ? "bg-navy" : "bg-[#d9d3c7]")}
+                      >
+                        <span className={cx("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", free ? "left-[22px]" : "left-0.5")} />
+                      </button>
+                    </label>
+                    {free && (
+                      <>
+                        <Input className="mt-2 h-9" placeholder="Whose guest / reason (optional)" maxLength={300} value={freeNote} onChange={(e) => setFreeNote(e.target.value)} />
+                        <p className="mt-1.5 text-xs text-muted">Ticket and check-out work as usual, but nothing is collected and no income is recorded. It shows in Reports → Free visits.</p>
+                      </>
+                    )}
+                  </div>
+                )}
+                {!free && (
+                  <p className="mt-3 rounded-xl bg-mint-soft px-3 py-2 text-xs text-[#2f8f72]">
+                    Nothing to pay now. At check-out the time actually spent is charged at the best rate (cash, card, LankaQR, transfer or wallet{customer.points > 0 ? `, or ${customer.points} loyalty points` : ""}).
+                  </p>
+                )}
                 {problems.map((p) => (
                   <p key={p} className="mt-3 rounded-xl bg-rose-soft px-3 py-2 text-sm font-bold text-[#a63a54]">{p}</p>
                 ))}
                 <Button size="lg" className="mt-4 w-full" disabled={!!missing || problems.length > 0 || issuing} onClick={issue}>
-                  Check in & print ticket
+                  {free ? "Check in free & print ticket" : "Check in & print ticket"}
                 </Button>
               </>
             )}

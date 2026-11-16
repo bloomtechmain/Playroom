@@ -70,7 +70,7 @@ interface State extends Collections {
 
   // tickets
   /** check in to one or two areas (play / co-work); returns one ticket per area */
-  checkIn: (input: { customerId: string; childIds: string[]; adults: number; areas: { zoneId: string; visitors: number }[] }) => Promise<Ticket[] | null>;
+  checkIn: (input: { customerId: string; childIds: string[]; adults: number; areas: { zoneId: string; visitors: number }[]; complimentary?: boolean; compNote?: string }) => Promise<Ticket[] | null>;
   /** check out the whole visit; returns its tickets as charged */
   checkoutVisit: (id: string, opts: { method: PayMethod; points?: number; promoId?: string | null; manualDiscount?: number }) => Promise<Ticket[] | null>;
   cancelTicket: (id: string, reason: string, refundMethod?: PayMethod) => Promise<boolean>;

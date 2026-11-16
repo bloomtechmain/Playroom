@@ -34,6 +34,7 @@ export function entryTicketDoc(t: Ticket, copy?: boolean): PrintBlock[] {
     center("IN"),
     center(fmtTime(t.checkIn), { bold: true, size: 2 }),
     center(fmtDate(t.checkIn)),
+    ...(t.complimentary ? [hr, center("** FREE VISIT **", { bold: true })] : []),
   ];
 }
 
@@ -58,6 +59,7 @@ export function ticketDoc(tickets: Ticket[], copy?: boolean): PrintBlock[] {
     if (x.overtimeFee > 0) out.push(row("Extra time", n(x.overtimeFee)));
     if (x.discount > 0) out.push(row(pr ? `Promo ${pr.code}` : "Discount", `-${n(x.discount)}`));
     if (x.loyaltyUsed > 0) out.push(row("Loyalty points", `-${n(x.loyaltyUsed)}`));
+    if (x.complimentary) out.push(row("Free visit", `-${n(x.waived ?? 0)}`));
     if (tickets.length > 1) out.push(row("Subtotal", n(x.total)));
   }
   out.push(

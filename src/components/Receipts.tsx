@@ -63,6 +63,12 @@ export function EntryTicket({ t, copy }: { t: Ticket; copy?: boolean }) {
         <div className="text-[22px] font-bold">{fmtTime(t.checkIn)}</div>
         <div style={{ fontSize: 11 }}>{fmtDate(t.checkIn)}</div>
       </div>
+      {t.complimentary && (
+        <>
+          <Hr />
+          <div className="text-center text-[15px] font-bold">** FREE VISIT **</div>
+        </>
+      )}
     </div>
   );
 }
@@ -111,6 +117,7 @@ export function TicketReceipt({ tickets, copy }: { tickets: Ticket[]; copy?: boo
             {x.overtimeFee > 0 && <Row l="Extra time" r={n(x.overtimeFee)} />}
             {x.discount > 0 && <Row l={pr ? `Promo ${pr.code}` : "Discount"} r={`-${n(x.discount)}`} />}
             {x.loyaltyUsed > 0 && <Row l="Loyalty points" r={`-${n(x.loyaltyUsed)}`} />}
+            {x.complimentary && <Row l="Free visit" r={`-${n(x.waived ?? 0)}`} />}
             {tickets.length > 1 && <Row l="Subtotal" r={n(x.total)} />}
           </div>
         );

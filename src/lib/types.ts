@@ -143,6 +143,12 @@ export interface Ticket {
   createdBy: string;
   reprints: number;
   bookingId?: string;
+  /** free visit: the full procedure (ticket, QR, check-out) but nothing is charged and no income is recorded */
+  complimentary?: boolean;
+  /** why it was free / whose guest — shown in the Free visits report */
+  compNote?: string;
+  /** what the stay would have cost (filled in at check-out of a free visit) */
+  waived?: number;
 }
 
 export type TxType = "play" | "cowork" | "overtime" | "deposit" | "party" | "pos" | "topup" | "refund";

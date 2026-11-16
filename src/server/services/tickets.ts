@@ -1,7 +1,7 @@
 import "server-only";
 import { format } from "date-fns";
 import { comboShares, lockoutAt, stayInputFor, stayQuote } from "@/lib/pricing";
-import type { PayMethod } from "@/lib/types";
+import type { Child, PayMethod, PriceRule, Promotion, RatePlan, Settings, Ticket, Zone } from "@/lib/types";
 import { minsToLabel, uid } from "@/lib/utils";
 import { badRequest, HttpError } from "../http";
 import type { Mut } from "../mutation";
@@ -18,6 +18,9 @@ export interface CheckInInput {
   adults: number;
   /** one or two areas: a play zone and/or a co-work zone, with how many visitors each */
   areas: { zoneId: string; visitors: number }[];
+  /** free visit: checked in and out as usual, but nothing is charged and no income is recorded */
+  complimentary?: boolean;
+  compNote?: string;
 }
 
 const areaLabel = (kind: string, n: number) => (kind === "play" ? `play area (${n} kid${n === 1 ? "" : "s"})` : `co-work (${n} ${n === 1 ? "person" : "people"})`);
@@ -28,6 +31,8 @@ const areaLabel = (kind: string, n: number) => (kind === "play" ? `play area (${
  */
 export async function checkIn(m: Mut, inp: CheckInInput) {
   const customer = await m.get("customers", inp.customerId, "Customer");
+  const free = !!inp.complimentary;
+  if (free && !m.actor.can("tickets.free")) throw new HttpError(403, "Free visits need the “Check in free visits” permission");
   if (!inp.areas.length || inp.areas.length > 2) throw badRequest("Choose the play area, co-work, or both");
   const zones = await Promise.all(inp.areas.map((a) => m.get("zones", a.zoneId, "Zone")));
   if (zones.some((z) => z.kind === "party")) throw badRequest("The party room is booked through Bookings, not checked into at the desk");
@@ -80,10 +85,16 @@ export async function checkIn(m: Mut, inp: CheckInInput) {
         paid: 0,
         createdBy: m.actor.id,
         reprints: 0,
+        complimentary: free,
+        compNote: free ? inp.compNote?.trim() || undefined : undefined,
       }),
     );
   }
-  await m.log("Tickets", "Checked in", `${visitId} · ${customer.name} · ${out.map((t, i) => areaLabel(zones[i].kind, t.visitors)).join(" + ")}`);
+  await m.log(
+    "Tickets",
+    free ? "Checked in (free visit)" : "Checked in",
+    `${visitId} · ${customer.name} · ${out.map((t, i) => areaLabel(zones[i].kind, t.visitors)).join(" + ")}${free && inp.compNote?.trim() ? ` — ${inp.compNote.trim()}` : ""}`,
+  );
   // WhatsApp welcome with the QR (sent by the background worker if WhatsApp is linked)
   const kids = inp.childIds.length ? await m.rows("children", "SELECT * FROM children WHERE id = ANY($1::text[]) ORDER BY seq", [inp.childIds]) : [];
   await queueCheckIn(m.tx, await m.settings(), customer, out, kids, m.actor.id);
@@ -134,6 +145,9 @@ export async function checkoutVisit(m: Mut, id: string, opts: CheckoutOptions) {
   ))!;
 
   const now = new Date();
+  // a free visit is still priced (the report shows what was waived) but without promotions, and nothing is taken
+  const free = visit.some((t) => t.complimentary);
+  if (free) return checkoutFree(m, visit, { zones, ratePlans, rules, promotions, settings, member: !!cust?.member, prior, children, now });
   const quotes = visit.map((t) => {
     const inp = stayInputFor(t, { zones, ratePlans, children }, !!cust?.member, prior);
     const q = inp && stayQuote(inp, rules, settings, promotions, now, { promoChoice: opts.promoId });
@@ -194,6 +208,55 @@ export async function checkoutVisit(m: Mut, id: string, opts: CheckoutOptions) {
   );
   if (cust) await queueReceipt(m.tx, settings, cust, out, zones, opts.method, m.actor.id);
   if (manual > 0) await m.log("Pricing", "Price override", `${first.visitId ?? first.code} · manual discount Rs. ${Math.min(manual, gross).toLocaleString()} — ${cust?.name ?? ""}`);
+  return out;
+}
+
+/** Check out a free visit: the time and its value are recorded, but no payment, income, points or promotion use. */
+async function checkoutFree(
+  m: Mut,
+  visit: Ticket[],
+  c: {
+    zones: Zone[];
+    ratePlans: RatePlan[];
+    rules: PriceRule[];
+    promotions: Promotion[];
+    settings: Settings;
+    member: boolean;
+    prior: number;
+    children: Child[];
+    now: Date;
+  },
+) {
+  const first = visit[0];
+  const quotes = visit.map((t) => {
+    const inp = stayInputFor(t, { zones: c.zones, ratePlans: c.ratePlans, children: c.children }, c.member, c.prior);
+    return inp ? stayQuote(inp, c.rules, c.settings, c.promotions, c.now, { promoChoice: "" }) : undefined;
+  });
+  const combo = comboShares(c.settings, visit.map((t, i) => ({ kind: c.zones.find((z) => z.id === t.zoneId)?.kind ?? "play", total: quotes[i]?.total ?? 0 })));
+  const out = [];
+  for (const [i, t] of visit.entries()) {
+    const q = quotes[i];
+    out.push(
+      await m.update("tickets", t.id, {
+        status: "completed",
+        checkOut: c.now.toISOString(),
+        ratePlanId: q?.plan?.id,
+        minutes: q?.minutes ?? Math.max(0, Math.floor((c.now.getTime() - new Date(t.checkIn).getTime()) / 60000)),
+        base: q?.base ?? 0,
+        ruleAdjust: q?.ruleAdjust ?? 0,
+        ruleNames: q?.applied.map((r) => r.name) ?? [],
+        promoId: undefined,
+        discount: 0,
+        loyaltyUsed: 0,
+        overtimeFee: 0,
+        waived: Math.max(0, (q?.total ?? 0) - combo[i]),
+        total: 0,
+        paid: 0,
+      }),
+    );
+  }
+  const waived = out.reduce((a, t) => a + (t.waived ?? 0), 0);
+  await m.log("Tickets", "Checked out (free visit)", `${first.visitId ?? first.code} · ${minsToLabel(out[0].minutes)} · not charged (worth Rs. ${waived.toLocaleString()})`);
   return out;
 }
 

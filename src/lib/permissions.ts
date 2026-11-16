@@ -10,6 +10,7 @@ export const PERMISSION_GROUPS: { module: string; items: { key: string; label: s
       { key: "tickets.view", label: "Search & view tickets" },
       { key: "tickets.reprint", label: "Reprint tickets" },
       { key: "tickets.cancel", label: "Cancel tickets" },
+      { key: "tickets.free", label: "Check in free visits (no charge, no income)" },
     ],
   },
   {

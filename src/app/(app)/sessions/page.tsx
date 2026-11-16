@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, CircleAlert, Clock3, ScanLine, ShieldAlert } from "lucide-react";
+import { CheckCircle2, CircleAlert, Clock3, Gift, ScanLine, ShieldAlert } from "lucide-react";
 import { useStore, useCan } from "@/lib/store";
 import { useNow, useScanField } from "@/lib/hooks";
 import { BLOCK_MINUTES, comboShares, stayInputFor, stayQuote, visitOf, type StayQuote } from "@/lib/pricing";
@@ -55,6 +55,7 @@ function Inner() {
   const children = useStore((s) => s.children);
   const settings = useStore((s) => s.settings);
   const checkout = useStore((s) => s.checkoutVisit);
+  const users = useStore((s) => s.users);
   const price = usePricer();
   const now = useNow(10000);
   const [code, setCode] = useState("");
@@ -105,7 +106,7 @@ function Inner() {
     setDone(out);
     setReceipt(true);
     refocusScan();
-    toast(`${out[0].visitId ?? out[0].code} paid ${money(out.reduce((a, t) => a + t.paid, 0))} & checked out`);
+    toast(out.some((t) => t.complimentary) ? `${out[0].visitId ?? out[0].code} checked out — free visit, not charged` : `${out[0].visitId ?? out[0].code} paid ${money(out.reduce((a, t) => a + t.paid, 0))} & checked out`);
   };
 
   const zoneName = (id: string) => zones.find((z) => z.id === id)?.name ?? "";
@@ -145,7 +146,11 @@ function Inner() {
               tone="mint"
               icon={<CheckCircle2 />}
               title={`Checked out · ${done[0].visitId ?? done[0].code}`}
-              text={`Total stay ${minsToLabel(done[0].minutes)}. Paid ${money(done.reduce((a, t) => a + t.paid, 0))}. Gate cleared.`}
+              text={
+                done.some((t) => t.complimentary)
+                  ? `Total stay ${minsToLabel(done[0].minutes)}. Free visit — nothing charged (worth ${money(done.reduce((a, t) => a + (t.waived ?? 0), 0))}). Gate cleared.`
+                  : `Total stay ${minsToLabel(done[0].minutes)}. Paid ${money(done.reduce((a, t) => a + t.paid, 0))}. Gate cleared.`
+              }
             />
           )}
           {found && !done && !visit.length && (
@@ -169,6 +174,10 @@ function Inner() {
             const due = gross - manualAmt - loyalty;
             const stay = lines[0].q?.minutes ?? 0;
             const promoErr = lines.map((l) => l.q?.promoError).find(Boolean);
+            const free = visit.some((t) => t.complimentary);
+            const freeLines = free ? price(visit, now, { promoChoice: "" }) : lines;
+            const freeCombo = free ? comboShares(settings, freeLines.map((l) => ({ kind: zones.find((z) => z.id === l.t.zoneId)?.kind ?? "play", total: l.q?.total ?? 0 }))).reduce((a, b) => a + b, 0) : 0;
+            const worth = free ? Math.max(0, totalOf(freeLines) - freeCombo) : 0;
             return (
               <Card title={`${found.visitId ?? found.code} · ${visit.map((t) => zoneName(t.zoneId)).join(" + ")}`} action={<Badge tone="sky"><Clock3 size={11} /> {minsToLabel(stay)}</Badge>}>
                 <div className="grid gap-5 md:grid-cols-2">
@@ -182,7 +191,26 @@ function Inner() {
                     ))}
                   </div>
                   <div className="rounded-2xl bg-[#faf7f1] p-4">
-                    {noRate ? (
+                    {free ? (
+                      <>
+                        <div className="flex items-center gap-2 font-display text-lg font-semibold text-[#6b4fa3]">
+                          <Gift size={18} /> Free visit
+                        </div>
+                        {visit[0].compNote && <p className="mt-1 text-sm text-muted">{visit[0].compNote}</p>}
+                        <div className="mt-3 space-y-1 text-sm">
+                          <Row l="Normal price for this stay" r={<span className="tabular">{money(worth)}</span>} />
+                          <Row l="Issued by" r={users.find((u) => u.id === visit[0].createdBy)?.name ?? ""} />
+                        </div>
+                        <div className="mt-3 border-t border-line pt-3">
+                          <div className="text-xs text-muted">Amount to collect · {minsToLabel(stay)}</div>
+                          <div className="font-display text-3xl font-semibold tabular">{money(0)}</div>
+                          <p className="mt-1 text-xs text-muted">Nothing is charged and no income is recorded.</p>
+                        </div>
+                        <Button size="lg" variant="success" className="mt-4 w-full" disabled={busy} onClick={() => doCheckout(0, 0, 0)}>
+                          Check out (free)
+                        </Button>
+                      </>
+                    ) : noRate ? (
                       <p className="text-sm font-bold text-[#a63a54]">{zoneName(noRate.t.zoneId)} has no active rate — add one in Pricing to check this visit out.</p>
                     ) : (
                       <>
@@ -256,7 +284,7 @@ function Inner() {
       <Card
         className="mt-6"
         pad={false}
-        title={`On the floor now · ${active.reduce((a, x) => a + x.t.visitors, 0)} visitors · ${money(active.reduce((a, x) => a + (x.line.q?.total ?? 0), 0))} so far`}
+        title={`On the floor now · ${active.reduce((a, x) => a + x.t.visitors, 0)} visitors · ${money(active.reduce((a, x) => a + (x.t.complimentary ? 0 : x.line.q?.total ?? 0), 0))} so far`}
         action={<Tabs value={zoneF} onChange={setZoneF} items={[{ value: "all", label: "All" }, ...zones.filter((z) => z.kind !== "party").map((z) => ({ value: z.id, label: z.kind === "cowork" ? "Co-work" : z.name.replace(" Area", "") }))]} />}
       >
         <Table head={["Ticket", "Guardian", "Kids / people", "Area", "In", "Time so far", "Due now", ""]}>
@@ -277,7 +305,7 @@ function Inner() {
                 </td>
                 <td className="tabular">{fmtTime(t.checkIn)}</td>
                 <td className={cx("tabular", mins >= 180 && "font-bold text-[#a37812]")}>{minsToLabel(mins)}</td>
-                <td className="tabular font-bold">{line.q?.plan ? money(line.q.total) : <span className="text-xs font-normal text-[#a63a54]">no rate</span>}</td>
+                <td className="tabular font-bold">{t.complimentary ? <Badge tone="lilac"><Gift size={11} /> Free</Badge> : line.q?.plan ? money(line.q.total) : <span className="text-xs font-normal text-[#a63a54]">no rate</span>}</td>
                 <td className="text-right">
                   <Button size="sm" variant="secondary" onClick={() => scan(t.visitId ?? t.code)}>
                     Check out

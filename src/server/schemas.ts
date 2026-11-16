@@ -27,6 +27,9 @@ export const checkInBody = z.object({
   childIds: z.array(id).max(20),
   adults: z.number().int().min(0).max(50),
   areas: z.array(z.object({ zoneId: id, visitors: z.number().int().min(0).max(500) })).min(1).max(2),
+  /** free visit — needs the "tickets.free" permission */
+  complimentary: z.boolean().optional(),
+  compNote: text(300).optional(),
 });
 
 export const checkoutBody = z.object({

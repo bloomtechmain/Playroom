@@ -174,6 +174,9 @@ CREATE TABLE tickets (
   created_by   text NOT NULL,
   reprints     integer NOT NULL DEFAULT 0,
   booking_id   text,
+  complimentary boolean NOT NULL DEFAULT false,   -- free visit: full procedure, nothing charged, no income
+  comp_note    text,                              -- why it was free / whose guest
+  waived       numeric(14, 2),                    -- what the stay would have cost (set at check-out of a free visit)
   seq          bigserial NOT NULL,
   CONSTRAINT tickets_code_unique UNIQUE (code)
 );

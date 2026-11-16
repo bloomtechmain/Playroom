@@ -8,6 +8,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, Line
 import { useStore, useCan } from "@/lib/store";
 import { useNewReport } from "@/lib/useNewReport";
 import type { StatementRow } from "@/lib/reportPdf";
+import type { Ticket } from "@/lib/types";
 import { UnitReports } from "@/components/UnitReports";
 
 const count = (n: number) => (n ? n.toLocaleString("en-US") : "-");
@@ -48,7 +49,7 @@ export default function ReportsPage() {
 }
 
 function Inner() {
-  const [tab, setTab] = useState<"pl" | "cf" | "sales" | "units" | "occ" | "loyalty" | "party">("pl");
+  const [tab, setTab] = useState<"pl" | "cf" | "sales" | "units" | "occ" | "loyalty" | "party" | "free">("pl");
   const [preset, setPreset] = useState<Preset>("month");
   const [from, setFrom] = useState(D(startOfMonth(new Date())));
   const [to, setTo] = useState(today());
@@ -119,6 +120,7 @@ function Inner() {
             { value: "occ", label: "Occupancy" },
             { value: "loyalty", label: "Loyalty & Promotions" },
             { value: "party", label: "Parties" },
+            { value: "free", label: "Free visits" },
           ]}
         />
       </div>
@@ -130,6 +132,7 @@ function Inner() {
         {tab === "occ" && <Occupancy range={range} pdf={pdf} />}
         {tab === "loyalty" && <Loyalty range={range} pdf={pdf} />}
         {tab === "party" && <Parties range={range} pdf={pdf} />}
+        {tab === "free" && <FreeVisits range={range} pdf={pdf} />}
       </div>
     </>
   );
@@ -816,6 +819,108 @@ function Parties({ range, pdf }: { range: Range; pdf: PdfRef }) {
           </div>
         </Card>
       </div>
+    </>
+  );
+}
+
+/** Free visits: ticketed and checked out as usual, but nothing charged and no income recorded. */
+function FreeVisits({ range, pdf }: { range: Range; pdf: PdfRef }) {
+  const tickets = useStore((s) => s.tickets);
+  const zones = useStore((s) => s.zones);
+  const customers = useStore((s) => s.customers);
+  const users = useStore((s) => s.users);
+  const visits = useMemo(() => {
+    const m = new Map<string, Ticket[]>();
+    tickets
+      .filter((x) => x.complimentary && x.status !== "cancelled" && localDay(x.checkIn) >= range.from && localDay(x.checkIn) <= range.to)
+      .forEach((x) => { const k = x.visitId ?? x.code; m.set(k, [...(m.get(k) ?? []), x]); });
+    return [...m.entries()]
+      .map(([ref, ts]) => {
+        const t = ts[0];
+        const kids = ts.filter((x) => zones.find((z) => z.id === x.zoneId)?.kind === "play").reduce((a, x) => a + x.visitors, 0);
+        const people = ts.filter((x) => zones.find((z) => z.id === x.zoneId)?.kind !== "play").reduce((a, x) => a + x.visitors, 0);
+        return {
+          ref,
+          t,
+          at: t.checkIn,
+          customer: customers.find((c) => c.id === t.customerId)?.name ?? "",
+          areas: ts.map((x) => zones.find((z) => z.id === x.zoneId)?.name ?? "").join(" + "),
+          kids,
+          people,
+          minutes: t.status === "active" ? null : t.minutes,
+          waived: ts.reduce((a, x) => a + (x.waived ?? 0), 0),
+          note: t.compNote ?? "",
+          by: users.find((u) => u.id === t.createdBy)?.name ?? "",
+          inside: ts.some((x) => x.status === "active"),
+        };
+      })
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }, [tickets, zones, customers, users, range]);
+  const waived = visits.reduce((a, v) => a + v.waived, 0);
+  const kids = visits.reduce((a, v) => a + v.kids, 0);
+  const people = visits.reduce((a, v) => a + v.people, 0);
+  const byStaff = useMemo(() => {
+    const m: Record<string, { n: number; waived: number }> = {};
+    visits.forEach((v) => { const r = (m[v.by] ??= { n: 0, waived: 0 }); r.n++; r.waived += v.waived; });
+    return Object.entries(m).sort((a, b) => b[1].n - a[1].n);
+  }, [visits]);
+  const when = (iso: string) => format(new Date(iso), "d MMM yyyy, h:mm a");
+  const visitorsLabel = (v: { kids: number; people: number }) => [v.kids ? `${v.kids} kid${v.kids === 1 ? "" : "s"}` : "", v.people ? `${v.people} co-work` : ""].filter(Boolean).join(" + ");
+
+  const head = ["Checked in", "Visit", "Customer", "Area", "Visitors", "Time spent", "Normal price (Rs.)", "Reason / whose guest", "Issued by"];
+  const rowsOf = () => visits.map((v) => [when(v.at), v.ref, v.customer, v.areas, visitorsLabel(v), v.minutes == null ? "Still inside" : minsToLabel(v.minutes), v.waived, v.note, v.by]);
+  const exportCsv = () => downloadCSV(`free-visits_${fileRange(range)}`, [head, ...rowsOf()]);
+
+  const newReport = useNewReport();
+  usePdf(pdf, async () => {
+    const r = await newReport("Free visits report", longPeriod(range));
+    r.kpis([
+      { label: "Free visits", value: num(visits.length) },
+      { label: "Kids (play area)", value: num(kids) },
+      { label: "Co-work people", value: num(people) },
+      { label: "Value not charged", value: money(waived) },
+    ]);
+    r.heading("Free visits in the period");
+    r.table(head, rowsOf(), { align: ["l", "l", "l", "l", "l", "r", "r", "l", "l"], foot: ["Total", count(visits.length), "", "", "", "", waived, "", ""] });
+    r.heading("By staff member");
+    r.table(["Issued by", "Free visits", "Value not charged (Rs.)"], byStaff.map(([name, x]) => [name, count(x.n), x.waived]), { align: ["l", "r", "r"] });
+    r.paragraph("Free visits are checked in and out like any other visit, but nothing is collected and no income is recorded. The normal price is what the stay would have cost at the standard rate.");
+    r.save(`free-visits_${fileRange(range)}`);
+  });
+
+  return (
+    <>
+      <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat label="Free visits" value={visits.length} sub={`${visits.filter((v) => v.inside).length} still inside`} tone="lilac" />
+        <Stat label="Kids (play area)" value={kids} tone="sky" />
+        <Stat label="Co-work people" value={people} tone="mint" />
+        <Stat label="Value not charged" value={shortMoney(waived)} sub="at the normal rate" tone="rose" />
+      </div>
+      <Card pad={false} title="Free visits" action={<Button size="sm" variant="ghost" icon={<Download size={14} />} onClick={exportCsv}>CSV</Button>}>
+        <Table head={["Checked in", "Visit", "Customer", "Area", "Visitors", "Time", "Normal price", "Reason", "Issued by"]}>
+          {visits.map((v) => (
+            <tr key={v.ref}>
+              <td className="whitespace-nowrap tabular">{when(v.at)}</td>
+              <td className="font-mono text-xs font-bold">{v.ref}</td>
+              <td className="font-bold">{v.customer}</td>
+              <td>{v.areas}</td>
+              <td className="text-muted">{visitorsLabel(v)}</td>
+              <td className="tabular">{v.minutes == null ? <span className="text-xs text-muted">Still inside</span> : minsToLabel(v.minutes)}</td>
+              <td className="tabular">{v.minutes == null ? "—" : money(v.waived)}</td>
+              <td className="text-muted">{v.note}</td>
+              <td>{v.by}</td>
+            </tr>
+          ))}
+        </Table>
+        {!visits.length && <p className="px-5 py-8 text-center text-sm text-muted">No free visits in this period.</p>}
+      </Card>
+      {byStaff.length > 0 && (
+        <Card className="mt-5" title="By staff member" pad={false}>
+          <Table head={["Issued by", "Free visits", "Value not charged"]}>
+            {byStaff.map(([name, x]) => <tr key={name}><td className="font-bold">{name}</td><td className="tabular">{x.n}</td><td className="tabular">{money(x.waived)}</td></tr>)}
+          </Table>
+        </Card>
+      )}
     </>
   );
 }
