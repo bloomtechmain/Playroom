@@ -285,16 +285,17 @@ export interface PassUse {
 }
 
 /**
- * Pay a play stay from a package. The stay is first rounded into 30-minute blocks with the grace minutes
- * (as for any visit); each child then uses one session for every whole session length in that time, at least
- * one. Time left over, or children the package has no sessions left for, are charged at the normal rate.
- * With 1-hour sessions and 10 grace minutes: 1h 10m = 1 session, 1h 11m = 1 session + 30 min, 1h 41m = 2 sessions.
- * Day/time rules apply only to the part still charged. `q` must be priced without a promotion.
+ * Pay a play stay from a package: nothing extra is charged, the time is taken from the sessions. The stay is
+ * first rounded into 30-minute blocks with the grace minutes (as for any visit); each child then uses one
+ * session for every session length started in that time, at least one. With 1-hour sessions and 10 grace
+ * minutes: 1h 10m = 1 session, 1h 11m = 2 sessions, 2h 10m = 2, 2h 11m = 3.
+ * Only when the package runs out is the time it can't cover charged at the normal rate (day/time rules apply
+ * to that part only). `q` must be priced without a promotion.
  */
 export function applyPass(q: StayQuote, visitors: number, pass: Pick<PackagePass, "sessions" | "used" | "sessionMinutes">): PassUse {
   const kids = Math.max(1, visitors);
   const perSession = Math.max(1, Math.round(pass.sessionMinutes / BLOCK_MINUTES));
-  const perChild = Math.max(1, Math.floor(q.blocks / perSession));
+  const perChild = Math.max(1, Math.ceil(q.blocks / perSession));
   const sessions = Math.min(perChild * kids, Math.max(0, pass.sessions - pass.used));
   const allBlocks = q.blocks * kids;
   const coveredBlocks = Math.min(sessions * perSession, allBlocks);

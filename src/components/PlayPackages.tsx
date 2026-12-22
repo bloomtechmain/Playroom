@@ -49,9 +49,10 @@ export function PlayPackagesAdmin() {
   return (
     <>
       <p className="mb-4 rounded-xl bg-sky-soft px-4 py-2.5 text-sm text-[#3570ad]">
-        A play package is a set of prepaid play sessions a family buys at the desk (from the customer&apos;s profile). At check-out the play time is taken from the package:
-        each child uses one session per session length, rounded with the {grace} grace minutes — with 1-hour sessions, {minsToLabel(60 + grace)} uses 1 session and{" "}
-        {minsToLabel(61 + grace)} uses 1 session plus {BLOCK_MINUTES} minutes at the normal rate. Changing a package doesn&apos;t change packages already sold.
+        A play package is a set of prepaid play sessions a family buys at the desk (from the customer&apos;s profile). At check-out the play time is taken from the package
+        instead of being charged: each child uses one session for every session length started, after the {grace} grace minutes — with 1-hour sessions,{" "}
+        {minsToLabel(60 + grace)} uses 1 session and {minsToLabel(61 + grace)} uses 2. Only time the package has no sessions left for is charged (at the normal rate,
+        per {BLOCK_MINUTES} minutes). Changing a package doesn&apos;t change packages already sold.
       </p>
       <Card pad={false} title="Play packages" action={<Button size="sm" variant="soft" icon={<Plus size={14} />} onClick={() => setEdit(blank)}>New package</Button>}>
         <Table head={["Package", "Sessions", "Valid for", "Price", "Play areas", "Sold", "Active", ""]}>
