@@ -18,6 +18,7 @@ const SETTING_PERMS: Record<string, string> = {
   holidays: "pricing.edit",
   comboDiscount: "pricing.edit",
   guardianRate: "pricing.edit",
+  graceMinutes: "pricing.edit",
   expenseCategories: "expenses.edit",
   epfEnabled: "payroll.run",
   etfEnabled: "payroll.run",

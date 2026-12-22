@@ -5,14 +5,15 @@ import { CloudUpload, Database, Download, FlaskConical, FolderOpen, MonitorSmart
 import { useStore, useCan } from "@/lib/store";
 import type { DB } from "@/lib/seed";
 import type { Settings } from "@/lib/types";
-import { fmtDT } from "@/lib/utils";
+import { fmtDT, minsToLabel } from "@/lib/utils";
+import { BLOCK_MINUTES, graceMinutes } from "@/lib/pricing";
 import { Badge, Button, Card, Field, Input, NoAccess, PageHeader, Select, Table, Textarea, Toggle, toast } from "@/components/ui";
 import { PrinterAgentSettings } from "@/components/PrinterAgentSettings";
 import { isPractice, practice } from "@/lib/practice";
 import { backupSchedule, backupToFolder, chooseFolder, folderState, folderSupported, forgetFolder, reconnectFolder, useBackupFolder } from "@/lib/localBackup";
 
 /** Only the fields this form edits — other screens change holidays, categories, payroll and WhatsApp settings meanwhile. */
-const FORM_KEYS = ["businessName", "phone", "address", "email", "openingCash", "incomeTaxPct", "receiptFooter", "pointsPer100", "pointValue", "workStart", "standardHours", "refundNeedsApproval", "priceEditNeedsPermission", "comboDiscount", "guardianRate"] as const;
+const FORM_KEYS = ["businessName", "phone", "address", "email", "openingCash", "incomeTaxPct", "receiptFooter", "pointsPer100", "pointValue", "workStart", "standardHours", "refundNeedsApproval", "priceEditNeedsPermission", "comboDiscount", "guardianRate", "graceMinutes"] as const;
 const formPatch = (f: Settings): Partial<Settings> => Object.fromEntries(FORM_KEYS.map((k) => [k, f[k]]));
 
 export default function SettingsPage() {
@@ -29,7 +30,8 @@ function Inner() {
   const [f, setF] = useState(settings);
   const combo = f.comboDiscount ?? { enabled: false, type: "percent" as const, value: 10 };
   const guardian = f.guardianRate ?? { enabled: false, type: "percent" as const, value: 50 };
-  const setCombo = (p: Partial<typeof combo>) => setF({ ...f, comboDiscount: { ...combo, ...p } });
+  const grace = graceMinutes(f);
+  const setCombo =(p: Partial<typeof combo>) => setF({ ...f, comboDiscount: { ...combo, ...p } });
   const setGuardian = (p: Partial<typeof guardian>) => setF({ ...f, guardianRate: { ...guardian, ...p } });
   const file = useRef<HTMLInputElement>(null);
 
@@ -104,9 +106,14 @@ function Inner() {
               <Field label="Standard working hours / day"><Input type="number" value={f.standardHours} onChange={(e) => setF({ ...f, standardHours: Number(e.target.value) })} /></Field>
             </div>
           </Card>
-          <Card title="Visit discounts">
+          <Card title="Visit time & discounts">
             <div className="space-y-5">
-              <div className="space-y-3">
+              <div className="space-y-2">
+                <Field label="Grace minutes for walk-in visits" hint={`The next ${BLOCK_MINUTES} minutes are only charged after this many extra minutes. With ${grace}: ${minsToLabel(60 + grace)} → ${minsToLabel(60)}, ${minsToLabel(61 + grace)} → ${minsToLabel(90)}. 0 = every started ${BLOCK_MINUTES} minutes is charged.`}>
+                  <Input type="number" min={0} max={BLOCK_MINUTES - 1} value={grace} onChange={(e) => setF({ ...f, graceMinutes: Math.max(0, Math.min(BLOCK_MINUTES - 1, Math.floor(Number(e.target.value) || 0))) })} />
+                </Field>
+              </div>
+              <div className="space-y-3 border-t border-dashed border-line pt-4">
                 <Toggle checked={combo.enabled} onChange={(v) => setCombo({ enabled: v })} label="Play area + co-work discount" />
                 <p className="text-xs text-muted">Taken off the whole visit when a family uses the play area and co-work together.</p>
                 {combo.enabled && (

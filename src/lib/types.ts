@@ -519,6 +519,11 @@ export interface Settings {
    * either a % of the zone's child rate or a fixed amount
    */
   guardianRate?: { enabled: boolean; type: "percent" | "fixed"; value: number };
+  /**
+   * walk-in visits: minutes past a 30-minute block before the next block is charged
+   * (absent = 10; 0 = every started block is charged)
+   */
+  graceMinutes?: number;
   /** automatic backups into the office PC's folder: times of day ("HH:mm") and days to keep (see lib/localBackup.ts) */
   localBackup?: { times: string[]; keepDays: number };
   /** WhatsApp messaging (see lib/whatsapp.ts for the defaults) */

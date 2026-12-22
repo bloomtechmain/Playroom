@@ -104,10 +104,17 @@ export const hhmm = (d: Date) => format(d, "HH:mm");
 
 /**
  * Visits have no fixed length: at check-out the time actually spent is charged in 30-minute blocks,
- * rounded up, with one block as the minimum (1h 20m is charged as 1h 30m), at the zone's price per block.
+ * with one block as the minimum, at the zone's price per block. The next block only starts once the
+ * stay runs more than the grace minutes past a block (grace 10: 1h 10m is charged as 1h, 1h 11m as 1h 30m,
+ * 1h 41m as 2h).
  */
 export const BLOCK_MINUTES = 30;
-export const blocksFor = (minutes: number) => Math.max(1, Math.ceil(minutes / BLOCK_MINUTES));
+/** Grace minutes for walk-in visits when Settings doesn't set them. */
+export const DEFAULT_GRACE_MINUTES = 10;
+/** Walk-in grace minutes from Settings (0 to one block less a minute). */
+export const graceMinutes = (settings: Pick<Settings, "graceMinutes">) =>
+  Math.max(0, Math.min(BLOCK_MINUTES - 1, Math.floor(settings.graceMinutes ?? DEFAULT_GRACE_MINUTES)));
+export const blocksFor = (minutes: number, grace = 0) => Math.max(1, Math.ceil(Math.max(0, minutes - grace) / BLOCK_MINUTES));
 
 /** The zone's rate — one price per 30 minutes, per child (play) or per person (co-work). */
 export const zoneRate = (plans: RatePlan[], zoneId: string) => plans.find((p) => p.zoneId === zoneId && p.active);
@@ -148,7 +155,7 @@ function priceStay(inp: StayInput, rules: PriceRule[], settings: Settings, now: 
   const minutes = Math.max(0, Math.floor((now.getTime() - new Date(inp.ticket.checkIn).getTime()) / 60000));
   const chargedMinutes = Math.max(0, minutes - bonusMinutes);
   // a stay that bonus time covers completely is free; otherwise the first block is the minimum
-  const blocks = inp.plan && !(bonusMinutes && !chargedMinutes) ? blocksFor(chargedMinutes) : 0;
+  const blocks = inp.plan && !(bonusMinutes && !chargedMinutes) ? blocksFor(chargedMinutes, graceMinutes(settings)) : 0;
   const visitors = Math.max(1, inp.ticket.visitors);
   const adultPrice = inp.plan && inp.zone.kind === "play" ? guardianPrice(settings, inp.plan.price) : 0;
   const guardianFee = blocks * adultPrice * Math.max(0, inp.ticket.adults);

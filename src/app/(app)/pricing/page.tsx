@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useStore, useCan } from "@/lib/store";
-import { BLOCK_MINUTES, blocksFor, stayQuote, zoneRate } from "@/lib/pricing";
+import { BLOCK_MINUTES, blocksFor, graceMinutes, stayQuote, zoneRate } from "@/lib/pricing";
 import type { PriceRule, Promotion, RatePlan } from "@/lib/types";
 import { cx, minsToLabel, money, today, uid } from "@/lib/utils";
 import { Badge, Button, Card, Field, Input, Modal, NoAccess, PageHeader, Select, SetupNeeded, Table, Tabs, Toggle, toast, type Tone } from "@/components/ui";
@@ -47,6 +47,7 @@ function Inner() {
 function Rates() {
   const zones = useStore((s) => s.zones);
   const plans = useStore((s) => s.ratePlans);
+  const grace = useStore((s) => graceMinutes(s.settings));
   const save = useStore((s) => s.save);
   const remove = useStore((s) => s.remove);
   const [edit, setEdit] = useState<RatePlan | null>(null);
@@ -55,7 +56,10 @@ function Rates() {
   return (
     <>
       <p className="mb-4 rounded-xl bg-sky-soft px-4 py-2.5 text-sm text-[#3570ad]">
-        Each zone has one price per {BLOCK_MINUTES} minutes. At check-out the time actually spent is rounded up to the next {BLOCK_MINUTES} minutes — {BLOCK_MINUTES} minutes is the minimum, and a 1h 20m stay is charged as 1h 30m.
+        Each zone has one price per {BLOCK_MINUTES} minutes. At check-out the time actually spent is charged in {BLOCK_MINUTES}-minute blocks — {BLOCK_MINUTES} minutes is the minimum
+        {grace > 0
+          ? `, and the next block starts only after ${grace} grace minutes: ${minsToLabel(60 + grace)} is charged as ${minsToLabel(60)}, ${minsToLabel(61 + grace)} as ${minsToLabel(90)}. Grace minutes are set in Settings.`
+          : `, rounded up to the next ${BLOCK_MINUTES} minutes: a 1h 20m stay is charged as 1h 30m.`}
       </p>
       {!zones.some((z) => z.kind !== "party") && <SetupNeeded title="No zones to price yet" hint="Rates belong to a play area or co-work zone. Add one first; party rooms are priced through party packages." href="/zones" cta="Go to Zones & Capacity" />}
       <div className="grid gap-5 lg:grid-cols-2">
@@ -106,9 +110,10 @@ function Rates() {
 
 /** What a few typical stays cost at this rate, for one visitor. */
 function RateExamples({ price }: { price: number }) {
+  const grace = useStore((s) => graceMinutes(s.settings));
   return (
     <p className="mt-2 text-xs text-muted">
-      {[20, 60, 80, 150].map((m) => `${minsToLabel(m)} → ${minsToLabel(blocksFor(m) * BLOCK_MINUTES)} = ${money(blocksFor(m) * price)}`).join(" · ")}
+      {[20, 70, 80, 110].map((m) => `${minsToLabel(m)} → ${minsToLabel(blocksFor(m, grace) * BLOCK_MINUTES)} = ${money(blocksFor(m, grace) * price)}`).join(" · ")}
     </p>
   );
 }
@@ -410,7 +415,7 @@ function PriceChecker({ initialZone }: { initialZone: string }) {
               {q.promo && <div className="flex justify-between text-[#2f8f72]"><span>{q.promo.code}</span><span>{q.discount ? `-${money(q.discount)}` : ""}{q.bonusMinutes ? ` ${q.bonusMinutes} min free` : ""}</span></div>}
             </div>
             <div className="mt-4 border-t border-line pt-3">
-              <div className="text-xs text-muted">Charged at check-out for a {minsToLabel(stay)} stay — rounded up to {minsToLabel(q.blocks * BLOCK_MINUTES)}</div>
+              <div className="text-xs text-muted">Charged at check-out for a {minsToLabel(stay)} stay — charged as {minsToLabel(q.blocks * BLOCK_MINUTES)}</div>
               <div className="font-display text-4xl font-semibold tabular">{money(q.total)}</div>
             </div>
           </>

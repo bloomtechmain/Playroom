@@ -265,6 +265,7 @@ export const settingsPatch = z
     holidays: z.array(z.object({ date: ymd, name: text(200) })).max(1000),
     comboDiscount: rate.nullish(),
     guardianRate: rate.nullish(),
+    graceMinutes: z.number().int().min(0).max(29).nullish(),
     // the PC's automatic folder backups (lib/localBackup.ts)
     localBackup: z.object({ times: z.array(hhmm).min(1).max(4), keepDays: count(3650) }).nullish(),
     kpis: z.array(z.object({ id, name, description: opt(text(500)), weight: z.number().finite().min(0).max(100), active: z.boolean() })).max(50).nullish(),

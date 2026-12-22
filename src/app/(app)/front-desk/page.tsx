@@ -7,7 +7,7 @@ import { useStore, useCan } from "@/lib/store";
 import { useOccupancy, useNow } from "@/lib/hooks";
 import type { RatePlan, Ticket, Zone } from "@/lib/types";
 import { ageOf, cx, fmtTime, money, timeToMin } from "@/lib/utils";
-import { BLOCK_MINUTES, guardianPrice } from "@/lib/pricing";
+import { BLOCK_MINUTES, graceMinutes, guardianPrice } from "@/lib/pricing";
 import { Badge, Button, Card, Counter, Input, Meter, NoAccess, PageHeader, Select, SetupNeeded, Tabs, toast } from "@/components/ui";
 import { CustomerPicker } from "@/components/CustomerPicker";
 import { EntryTicket, PrintModal } from "@/components/Receipts";
@@ -304,7 +304,8 @@ function RateLine({ plans, unit, guardian }: { plans: RatePlan[]; unit: string; 
   return (
     <p className="mt-2 text-xs text-muted">
       Charged on exit: {money(plans[0].price)} per {BLOCK_MINUTES} min per {unit}
-      {guardian && guardianPrice(settings, plans[0].price) > 0 && <>, {money(guardianPrice(settings, plans[0].price))} per accompanying adult</>}, time rounded up to the next {BLOCK_MINUTES} min
+      {guardian && guardianPrice(settings, plans[0].price) > 0 && <>, {money(guardianPrice(settings, plans[0].price))} per accompanying adult</>}
+      {graceMinutes(settings) > 0 ? `, the next ${BLOCK_MINUTES} min charged after ${graceMinutes(settings)} grace minutes` : `, time rounded up to the next ${BLOCK_MINUTES} min`}
     </p>
   );
 }
