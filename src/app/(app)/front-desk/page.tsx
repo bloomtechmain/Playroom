@@ -35,6 +35,7 @@ export default function FrontDesk() {
 
 function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone[] }) {
   const plans = useStore((s) => s.ratePlans);
+  const settings = useStore((s) => s.settings);
   const customers = useStore((s) => s.customers);
   const children = useStore((s) => s.children);
   const checkIn = useStore((s) => s.checkIn);
@@ -64,6 +65,9 @@ function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone
   const playZone = area !== "cowork" ? playZones.find((z) => z.id === playZoneId) ?? playZones[0] : undefined;
   const coworkZone = area !== "play" ? coworkZones.find((z) => z.id === coworkZoneId) ?? coworkZones[0] : undefined;
   const chosen = [playZone, coworkZone].filter((z): z is Zone => !!z);
+  // what one accompanying adult pays per block in the chosen play zone (0 = guardians go in free)
+  const playPlan = playZone ? plans.find((p) => p.zoneId === playZone.id && p.active) : undefined;
+  const adultRate = playPlan ? guardianPrice(settings, playPlan.price) : 0;
 
   const customer = customers.find((c) => c.id === customerId);
   const kids = children.filter((k) => k.guardianId === customerId);
@@ -186,7 +190,9 @@ function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone
                 <div className="mt-4 flex items-center gap-3">
                   <span className="text-sm font-bold">Accompanying adults</span>
                   <Counter value={adults} onChange={setAdults} min={0} max={6} />
-                  <span className="text-xs text-muted">free entry, counted for safety</span>
+                  <span className="text-xs text-muted">
+                    {free || adultRate <= 0 ? "free entry, counted for safety" : `${money(adultRate)} per ${BLOCK_MINUTES} min each, charged on exit`}
+                  </span>
                 </div>
                 {childAges.some((a) => (playZone.minAge != null && a < playZone.minAge) || (playZone.maxAge != null && a > playZone.maxAge)) && (
                   <p className="mt-3 flex items-center gap-2 text-sm text-[#a37812]">
