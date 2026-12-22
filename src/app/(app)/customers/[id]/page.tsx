@@ -10,6 +10,7 @@ import { ageOf, cx, fmtDate, fmtDT, methodLabel, minsToLabel, money, uid } from 
 import { Badge, Button, Card, Field, Input, Modal, NoAccess, Select, Stat, Table, Tabs, Textarea, Toggle, toast } from "@/components/ui";
 import { PaymentPicker } from "@/components/Payment";
 import { useNow } from "@/lib/hooks";
+import { CustomerPasses } from "@/components/PlayPackages";
 
 export default function CustomerProfile() {
   const can = useCan();
@@ -81,6 +82,7 @@ function Profile({ c }: { c: Customer }) {
       </div>
 
       <div className="mt-6 grid gap-5 xl:grid-cols-[360px_1fr]">
+        <div className="space-y-5">
         <Card title="Children" action={can("customers.edit") && <Button size="sm" variant="soft" icon={<Plus size={14} />} onClick={() => setKid({ id: "", guardianId: c.id, name: "", dob: "", gender: "girl", allergies: "" })}>Add</Button>} pad={false}>
           {kids.map((k) => {
             const kv = tickets.filter((t) => t.childIds.includes(k.id) && t.status !== "cancelled");
@@ -107,6 +109,8 @@ function Profile({ c }: { c: Customer }) {
           })}
           {kids.length === 0 && <p className="p-5 text-sm text-muted">No children linked yet.</p>}
         </Card>
+        <CustomerPasses customerId={c.id} wallet={c.wallet} />
+        </div>
 
         <Card pad={false} title={<Tabs value={tab} onChange={setTab} items={[{ value: "visits", label: `Visit log (${visits.length})` }, { value: "payments", label: `Payments (${pays.length})` }, { value: "parties", label: `Parties & bookings (${parties.length})` }]} />}>
           {tab === "visits" && (
@@ -118,7 +122,10 @@ function Profile({ c }: { c: Customer }) {
                   <td className="text-muted">{zones.find((z) => z.id === t.zoneId)?.name}</td>
                   <td>{children.filter((k) => t.childIds.includes(k.id)).map((k) => k.name.split(" ")[0]).join(", ") || `${t.visitors} person(s)`}</td>
                   <td className="tabular text-muted">{t.checkOut ? minsToLabel((new Date(t.checkOut).getTime() - new Date(t.checkIn).getTime()) / 60000) : "—"}</td>
-                  <td className="tabular">{money(t.paid)}</td>
+                  <td className="tabular">
+                    {money(t.paid)}
+                    {t.passSessions ? <Badge tone="lilac" className="ml-1.5">package · {t.passSessions}</Badge> : null}
+                  </td>
                   <td><Badge tone={t.status === "active" ? "mint" : t.status === "completed" ? "sky" : t.status === "refunded" ? "rose" : "gray"}><span className="capitalize">{t.status}</span></Badge></td>
                 </tr>
               ))}

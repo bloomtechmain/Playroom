@@ -24,6 +24,8 @@ const EDIT: Partial<Record<CollectionKey, { perms: string[]; removable?: boolean
   users: { perms: ["users.edit"] },
   zones: { perms: ["zones.edit"] },
   ratePlans: { perms: ["pricing.edit"], removable: true },
+  // sold packages copy the terms, so a package can be changed or switched off any time (not deleted: it's history)
+  playPackages: { perms: ["pricing.edit"] },
   rules: { perms: ["pricing.edit"], removable: true },
   promotions: { perms: ["promotions.edit"], removable: true },
   customers: { perms: ["customers.edit", "wallet.adjust"] },

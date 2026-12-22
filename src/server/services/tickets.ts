@@ -1,7 +1,7 @@
 import "server-only";
 import { format } from "date-fns";
-import { comboShares, lockoutAt, stayInputFor, stayQuote } from "@/lib/pricing";
-import type { Child, PayMethod, PriceRule, Promotion, RatePlan, Settings, Ticket, Zone } from "@/lib/types";
+import { applyPass, comboShares, lockoutAt, passProblem, stayInputFor, stayQuote, type PassUse } from "@/lib/pricing";
+import type { Child, PackagePass, PayMethod, PriceRule, Promotion, RatePlan, Settings, Ticket, Zone } from "@/lib/types";
 import { minsToLabel, uid } from "@/lib/utils";
 import { badRequest, HttpError } from "../http";
 import type { Mut } from "../mutation";
@@ -108,6 +108,8 @@ export interface CheckoutOptions {
   promoId?: string | null;
   /** manual discount for the whole visit (needs the price override permission) */
   manualDiscount?: number;
+  /** pay the play area from this play package */
+  passId?: string;
 }
 
 /** Spread an amount over the tickets of a visit, in order, without taking any ticket below zero. */
@@ -148,11 +150,26 @@ export async function checkoutVisit(m: Mut, id: string, opts: CheckoutOptions) {
   // a free visit is still priced (the report shows what was waived) but without promotions, and nothing is taken
   const free = visit.some((t) => t.complimentary);
   if (free) return checkoutFree(m, visit, { zones, ratePlans, rules, promotions, settings, member: !!cust?.member, prior, children, now });
-  const quotes = visit.map((t) => {
+
+  // a play package pays for the play area (sessions first, anything left over at the normal rate)
+  const playIdx = visit.findIndex((t) => zones.find((z) => z.id === t.zoneId)?.kind === "play");
+  let pass: PackagePass | undefined;
+  let use: PassUse | undefined;
+  if (opts.passId) {
+    pass = await m.get("passes", opts.passId, "Package", { lock: true });
+    if (pass.customerId !== first.customerId) throw badRequest("That package belongs to another customer");
+    if (playIdx < 0) throw badRequest("Packages pay for the play area — this visit has no play area");
+    const problem = passProblem(pass, visit[playIdx].zoneId, format(now, "yyyy-MM-dd"));
+    if (problem) throw badRequest(`The ${pass.name} package can't be used: ${problem}`);
+  }
+  const quotes = visit.map((t, i) => {
+    const onPass = !!pass && i === playIdx;
     const inp = stayInputFor(t, { zones, ratePlans, children }, !!cust?.member, prior);
-    const q = inp && stayQuote(inp, rules, settings, promotions, now, { promoChoice: opts.promoId });
+    const q = inp && stayQuote(inp, rules, settings, promotions, now, { promoChoice: onPass ? "" : opts.promoId });
     if (!q?.plan) throw badRequest(`${zones.find((z) => z.id === t.zoneId)?.name ?? "This zone"} has no active rate — add one in Pricing`);
-    return q;
+    if (!onPass) return q;
+    use = applyPass(q, t.visitors, pass!);
+    return use.quote;
   });
 
   // play + co-work together: the combo discount from Settings comes off before manual discounts and points
@@ -189,6 +206,8 @@ export async function checkoutVisit(m: Mut, id: string, opts: CheckoutOptions) {
         overtimeFee: 0,
         total: final,
         paid: final,
+        passId: pass && i === playIdx ? pass.id : undefined,
+        passSessions: pass && i === playIdx ? use!.sessions : undefined,
       }),
     );
     const kind = zones.find((z) => z.id === t.zoneId)?.kind === "cowork" ? "cowork" : "play";
@@ -201,10 +220,15 @@ export async function checkoutVisit(m: Mut, id: string, opts: CheckoutOptions) {
     await m.update("promotions", p.id, { used: p.used + 1 });
   }
 
+  if (pass && use && use.sessions > 0) {
+    const used = pass.used + use.sessions;
+    await m.update("passes", pass.id, { used });
+    await m.log("Packages", "Used play package", `${first.visitId ?? first.code} · ${pass.name} · ${use.sessions} session(s) used, ${pass.sessions - used} left`);
+  }
   await m.log(
     "Tickets",
     "Checked out & paid",
-    `${first.visitId ?? first.code} · ${minsToLabel(quotes[0].minutes)} · Rs. ${due.toLocaleString()}${loyalty ? ` · ${loyalty} pts redeemed` : ""}`,
+    `${first.visitId ?? first.code} · ${minsToLabel(quotes[0].minutes)} · Rs. ${due.toLocaleString()}${use ? ` · ${use.sessions} package session(s)` : ""}${loyalty ? ` · ${loyalty} pts redeemed` : ""}`,
   );
   if (cust) await queueReceipt(m.tx, settings, cust, out, zones, opts.method, m.actor.id);
   if (manual > 0) await m.log("Pricing", "Price override", `${first.visitId ?? first.code} · manual discount Rs. ${Math.min(manual, gross).toLocaleString()} — ${cust?.name ?? ""}`);
@@ -266,6 +290,14 @@ export async function cancelTicket(m: Mut, id: string, reason: string, refundMet
   if (t.status === "cancelled" || t.status === "refunded") throw badRequest(`${t.code} is already ${t.status}`);
   await m.update("tickets", id, { status: "cancelled", checkOut: t.checkOut ?? new Date().toISOString() });
   await m.log("Tickets", "Cancelled ticket", `${t.code} — ${reason}`);
+  // sessions a package paid for this visit go back on the package
+  if (t.passId && t.passSessions) {
+    const p = await m.find("passes", t.passId, { lock: true });
+    if (p) {
+      await m.update("passes", p.id, { used: Math.max(0, p.used - t.passSessions) });
+      await m.log("Packages", "Sessions returned", `${t.code} cancelled · ${p.name} · ${t.passSessions} session(s) back`);
+    }
+  }
   if (t.paid > 0) {
     const settings = await m.settings();
     const req = await requestRefund(m, {

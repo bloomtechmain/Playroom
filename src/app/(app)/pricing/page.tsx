@@ -7,6 +7,7 @@ import { BLOCK_MINUTES, blocksFor, graceMinutes, stayQuote, zoneRate } from "@/l
 import type { PriceRule, Promotion, RatePlan } from "@/lib/types";
 import { cx, minsToLabel, money, today, uid } from "@/lib/utils";
 import { Badge, Button, Card, Field, Input, Modal, NoAccess, PageHeader, Select, SetupNeeded, Table, Tabs, Toggle, toast, type Tone } from "@/components/ui";
+import { PlayPackagesAdmin } from "@/components/PlayPackages";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const KIND_TONE: Record<PriceRule["kind"], Tone> = { weekday: "sky", weekend: "lilac", peak: "rose", offpeak: "mint", holiday: "sun", event: "teal" };
@@ -20,7 +21,7 @@ export default function PricingPage() {
 
 function Inner() {
   const can = useCan();
-  const [tab, setTab] = useState<"rates" | "rules" | "promos" | "holidays" | "check">(can("pricing.edit") ? "rates" : "promos");
+  const [tab, setTab] = useState<"rates" | "packages" | "rules" | "promos" | "holidays" | "check">(can("pricing.edit") ? "rates" : "promos");
   return (
     <>
       <PageHeader title="Pricing & Promotions" subtitle="Rates, day/time rules, holidays and promotion campaigns — all applied automatically at the front desk." />
@@ -29,13 +30,16 @@ function Inner() {
           value={tab}
           onChange={setTab}
           items={[
-            ...(can("pricing.edit") ? [{ value: "rates" as const, label: "Rate plans" }, { value: "rules" as const, label: "Day & time rules" }, { value: "holidays" as const, label: "Holidays" }] : []),
+            ...(can("pricing.edit")
+              ? [{ value: "rates" as const, label: "Rate plans" }, { value: "packages" as const, label: "Play packages" }, { value: "rules" as const, label: "Day & time rules" }, { value: "holidays" as const, label: "Holidays" }]
+              : []),
             { value: "promos", label: "Promotions" },
             { value: "check", label: "Price checker" },
           ]}
         />
       </div>
       {tab === "rates" && <Rates />}
+      {tab === "packages" && <PlayPackagesAdmin />}
       {tab === "rules" && <Rules />}
       {tab === "promos" && <Promos />}
       {tab === "holidays" && <Holidays />}

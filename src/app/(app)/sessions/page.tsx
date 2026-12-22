@@ -1,12 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, CircleAlert, Clock3, Gift, ScanLine, ShieldAlert } from "lucide-react";
+import { CheckCircle2, CircleAlert, Clock3, Gift, Package, ScanLine, ShieldAlert } from "lucide-react";
 import { useStore, useCan } from "@/lib/store";
 import { useNow, useScanField } from "@/lib/hooks";
-import { BLOCK_MINUTES, comboShares, stayInputFor, stayQuote, visitOf, type StayQuote } from "@/lib/pricing";
-import type { PayMethod, Ticket } from "@/lib/types";
-import { cx, fmtDT, fmtTime, minsToLabel, money } from "@/lib/utils";
+import { applyPass, BLOCK_MINUTES, comboShares, stayInputFor, stayQuote, usablePasses, visitOf, type PassUse, type StayQuote } from "@/lib/pricing";
+import type { PackagePass, PayMethod, Ticket } from "@/lib/types";
+import { cx, fmtDate, fmtDT, fmtTime, minsToLabel, money, today } from "@/lib/utils";
 import { Badge, Button, Card, Input, NoAccess, PageHeader, Select, Table, Tabs, toast } from "@/components/ui";
 import QRScanner from "@/components/QRScanner";
 import { PaymentPicker } from "@/components/Payment";
@@ -30,18 +30,33 @@ function usePricer() {
   const customers = useStore((s) => s.customers);
   const children = useStore((s) => s.children);
   const tickets = useStore((s) => s.tickets);
+  const passes = useStore((s) => s.passes);
   return useMemo(() => {
-    return (visit: Ticket[], now: Date, opts: { promoChoice?: string | null } = {}) => {
+    return (visit: Ticket[], now: Date, opts: { promoChoice?: string | null; passId?: string } = {}): PriceLine[] => {
       const first = visit[0];
       const ids = new Set(visit.map((t) => t.id));
       const prior = tickets.filter((t) => t.customerId === first.customerId && t.status !== "cancelled" && !ids.has(t.id)).length;
       const member = !!customers.find((c) => c.id === first.customerId)?.member;
-      return visit.map((t) => {
+      // a play package pays for the play area only, without promotions (as the server does)
+      const pass = opts.passId ? passes.find((p) => p.id === opts.passId) : undefined;
+      const playIdx = visit.findIndex((t) => zones.find((z) => z.id === t.zoneId)?.kind === "play");
+      return visit.map((t, i) => {
+        const onPass = !!pass && i === playIdx;
         const inp = stayInputFor(t, { zones, ratePlans, children }, member, prior);
-        return { t, q: inp ? stayQuote(inp, rules, settings, promos, now, opts) : undefined };
+        const q = inp ? stayQuote(inp, rules, settings, promos, now, { promoChoice: onPass ? "" : opts.promoChoice }) : undefined;
+        if (!onPass || !q) return { t, q };
+        const use = applyPass(q, t.visitors, pass!);
+        return { t, q: use.quote, use, pass };
       });
     };
-  }, [zones, ratePlans, rules, promos, settings, customers, children, tickets]);
+  }, [zones, ratePlans, rules, promos, settings, customers, children, tickets, passes]);
+}
+
+interface PriceLine {
+  t: Ticket;
+  q?: StayQuote;
+  use?: PassUse;
+  pass?: PackagePass;
 }
 
 const totalOf = (lines: { q?: StayQuote }[]) => lines.reduce((a, l) => a + (l.q?.total ?? 0), 0);
@@ -67,12 +82,23 @@ function Inner() {
   const [points, setPoints] = useState(0);
   const [promoChoice, setPromoChoice] = useState<string | null>(null);
   const [manual, setManual] = useState("");
+  /** null = the family's package that expires first (automatic), "" = don't use a package, id = that package */
+  const [passChoice, setPassChoice] = useState<string | null>(null);
+  const passes = useStore((s) => s.passes);
   const [receipt, setReceipt] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scanRef, refocusScan] = useScanField();
 
   const found = lookup ? tickets.find((t) => t.code.toLowerCase() === lookup.code.toLowerCase()) : undefined;
   const visit = found ? visitOf(found, tickets).filter((t) => t.status === "active") : [];
+
+  /** The family's packages that can pay for this visit's play area today. */
+  const passesFor = (v: Ticket[]) => {
+    const play = v.find((t) => zones.find((z) => z.id === t.zoneId)?.kind === "play");
+    return play && !v.some((t) => t.complimentary) ? usablePasses(passes, play.customerId, play.zoneId, today()) : [];
+  };
+  const usable = passesFor(visit);
+  const passId = passChoice === null ? usable[0]?.id : usable.some((p) => p.id === passChoice) ? passChoice : undefined;
 
   const scan = (text: string) => {
     const c = text.trim();
@@ -81,6 +107,7 @@ function Inner() {
     setTendered("");
     setPoints(0);
     setPromoChoice(null);
+    setPassChoice(null);
     setManual("");
     setLookup({ code: c, at: Date.now() });
     setCode("");
@@ -91,22 +118,32 @@ function Inner() {
     () =>
       tickets
         .filter((t) => t.status === "active" && (zoneF === "all" || t.zoneId === zoneF))
-        .map((t) => ({ t, line: price([t], now)[0] }))
+        .map((t) => {
+          // what's due if they left now, with the family's package (play area) as at check-out
+          const play = zones.find((z) => z.id === t.zoneId)?.kind === "play" && !t.complimentary;
+          const passId = play ? usablePasses(passes, t.customerId, t.zoneId, today())[0]?.id : undefined;
+          return { t, line: price([t], now, { passId })[0] };
+        })
         .sort((a, b) => b.t.checkIn.localeCompare(a.t.checkIn)),
-    [tickets, now, zoneF, price],
+    [tickets, now, zoneF, price, passes, zones],
   );
 
   const doCheckout = async (due: number, loyalty: number, manualAmt: number) => {
     if (!found || busy) return;
     if (due > 0 && method === "cash" && tendered && Number(tendered) < due) return toast("Cash received is less than the amount due", "err");
     setBusy(true);
-    const out = await checkout(found.id, { method, points: Math.ceil(loyalty / (settings.pointValue || 1)), promoId: promoChoice, manualDiscount: manualAmt });
+    const out = await checkout(found.id, { method, points: Math.ceil(loyalty / (settings.pointValue || 1)), promoId: promoChoice, manualDiscount: manualAmt, passId });
     setBusy(false);
     if (!out) return;
     setDone(out);
     setReceipt(true);
     refocusScan();
-    toast(out.some((t) => t.complimentary) ? `${out[0].visitId ?? out[0].code} checked out — free visit, not charged` : `${out[0].visitId ?? out[0].code} paid ${money(out.reduce((a, t) => a + t.paid, 0))} & checked out`);
+    const sessions = out.reduce((a, t) => a + (t.passSessions ?? 0), 0);
+    toast(
+      out.some((t) => t.complimentary)
+        ? `${out[0].visitId ?? out[0].code} checked out — free visit, not charged`
+        : `${out[0].visitId ?? out[0].code} ${sessions ? `used ${sessions} package session(s), ` : ""}paid ${money(out.reduce((a, t) => a + t.paid, 0))} & checked out`,
+    );
   };
 
   const zoneName = (id: string) => zones.find((z) => z.id === id)?.name ?? "";
@@ -149,7 +186,7 @@ function Inner() {
               text={
                 done.some((t) => t.complimentary)
                   ? `Total stay ${minsToLabel(done[0].minutes)}. Free visit — nothing charged (worth ${money(done.reduce((a, t) => a + (t.waived ?? 0), 0))}). Gate cleared.`
-                  : `Total stay ${minsToLabel(done[0].minutes)}. Paid ${money(done.reduce((a, t) => a + t.paid, 0))}. Gate cleared.`
+                  : `Total stay ${minsToLabel(done[0].minutes)}.${done.some((t) => t.passSessions) ? ` ${done.reduce((a, t) => a + (t.passSessions ?? 0), 0)} package session(s) used.` : ""} Paid ${money(done.reduce((a, t) => a + t.paid, 0))}. Gate cleared.`
               }
             />
           )}
@@ -162,7 +199,7 @@ function Inner() {
             />
           )}
           {found && !done && visit.length > 0 && (() => {
-            const lines = price(visit, now, { promoChoice });
+            const lines = price(visit, now, { promoChoice, passId });
             const c = customers.find((x) => x.id === found.customerId);
             const kids = children.filter((k) => visit.some((t) => t.childIds.includes(k.id)));
             const noRate = lines.find((l) => !l.q?.plan);
@@ -215,14 +252,36 @@ function Inner() {
                     ) : (
                       <>
                         <div className="space-y-1 text-sm">
-                          {lines.map(({ t, q }) => (
+                          {usable.length > 0 && (
+                            <div className="mb-2 flex items-center justify-between gap-2 border-b border-dashed border-line pb-2">
+                              <span className="flex items-center gap-1.5 font-bold text-[#6b4fa3]"><Package size={15} /> Play package</span>
+                              <Select className="h-8 w-52" value={passChoice ?? "__auto"} onChange={(e) => setPassChoice(e.target.value === "__auto" ? null : e.target.value)}>
+                                <option value="__auto">{usable[0].name} ({usable[0].sessions - usable[0].used} left)</option>
+                                {usable.slice(1).map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sessions - p.used} left, until {fmtDate(p.expiresOn, "d MMM")})</option>)}
+                                <option value="">Don&apos;t use a package</option>
+                              </Select>
+                            </div>
+                          )}
+                          {lines.map(({ t, q, use, pass }) => (
                             <div key={t.id} className="space-y-1">
                               {visit.length > 1 && <div className="pt-1 text-xs font-bold uppercase tracking-wider text-muted">{zoneName(t.zoneId)}</div>}
-                              <Row l={`${minsToLabel(q!.blocks * BLOCK_MINUTES)} × ${t.visitors}`} r={money(q!.base - q!.guardianFee)} />
+                              {use && pass ? (
+                                <>
+                                  <Row
+                                    l={`${pass.name} package · ${use.sessions} session${use.sessions === 1 ? "" : "s"} of ${minsToLabel(pass.sessionMinutes)}`}
+                                    r={<span className="text-[#6b4fa3]">{pass.sessions - pass.used - use.sessions} left after this</span>}
+                                  />
+                                  {use.chargedBlocks > 0 && <Row l={`Time not covered · ${minsToLabel(use.chargedBlocks * BLOCK_MINUTES)} (child time)`} r={money(q!.base - q!.guardianFee)} />}
+                                </>
+                              ) : (
+                                <Row l={`${minsToLabel(q!.blocks * BLOCK_MINUTES)} × ${t.visitors}`} r={money(q!.base - q!.guardianFee)} />
+                              )}
                               {q!.guardianFee > 0 && <Row l={`Guardians × ${t.adults}`} r={money(q!.guardianFee)} />}
-                              {q!.applied.map((r) => (
-                                <Row key={r.id} l={r.name} r={money(r.adjust === "percent" ? Math.round((q!.base * r.value) / 100) : r.value * t.visitors)} />
-                              ))}
+                              {use
+                                ? q!.ruleAdjust !== 0 && <Row l={q!.applied.map((r) => r.name).join(", ")} r={money(q!.ruleAdjust)} />
+                                : q!.applied.map((r) => (
+                                    <Row key={r.id} l={r.name} r={money(r.adjust === "percent" ? Math.round((q!.base * r.value) / 100) : r.value * t.visitors)} />
+                                  ))}
                               {q!.promo && (q!.discount > 0 || q!.bonusMinutes > 0) && (
                                 <Row l={`${q!.promo.code}${q!.bonusMinutes ? ` · ${q!.bonusMinutes} min free` : ""}`} r={<span className="text-[#2f8f72]">{q!.discount ? `-${money(q!.discount)}` : "applied"}</span>} />
                               )}
@@ -305,7 +364,18 @@ function Inner() {
                 </td>
                 <td className="tabular">{fmtTime(t.checkIn)}</td>
                 <td className={cx("tabular", mins >= 180 && "font-bold text-[#a37812]")}>{minsToLabel(mins)}</td>
-                <td className="tabular font-bold">{t.complimentary ? <Badge tone="lilac"><Gift size={11} /> Free</Badge> : line.q?.plan ? money(line.q.total) : <span className="text-xs font-normal text-[#a63a54]">no rate</span>}</td>
+                <td className="tabular font-bold">
+                  {t.complimentary ? (
+                    <Badge tone="lilac"><Gift size={11} /> Free</Badge>
+                  ) : line.q?.plan ? (
+                    <>
+                      {line.use && <Badge tone="lilac" className="mr-1.5"><Package size={11} /> {line.use.sessions} session(s)</Badge>}
+                      {(!line.use || line.q.total > 0) && money(line.q.total)}
+                    </>
+                  ) : (
+                    <span className="text-xs font-normal text-[#a63a54]">no rate</span>
+                  )}
+                </td>
                 <td className="text-right">
                   <Button size="sm" variant="secondary" onClick={() => scan(t.visitId ?? t.code)}>
                     Check out

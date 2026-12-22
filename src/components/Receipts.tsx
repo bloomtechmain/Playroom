@@ -79,6 +79,7 @@ export function TicketReceipt({ tickets, copy }: { tickets: Ticket[]; copy?: boo
   const children = useStore((s) => s.children);
   const zones = useStore((s) => s.zones);
   const promos = useStore((s) => s.promotions);
+  const passes = useStore((s) => s.passes);
   const users = useStore((s) => s.users);
   const settings = useStore((s) => s.settings);
   const t = tickets[0];
@@ -112,7 +113,18 @@ export function TicketReceipt({ tickets, copy }: { tickets: Ticket[]; copy?: boo
               {z?.name} · {x.visitors}
               {z?.kind === "play" ? ` kid(s)${x.adults ? ` + ${x.adults} adult(s)` : ""}` : " person(s)"}
             </div>
-            <Row l={`Time x ${x.visitors}`} r={n(x.base)} />
+            {x.passSessions ? (
+              <>
+                <Row l={`Package ${passes.find((p) => p.id === x.passId)?.name ?? ""}`} r={`${x.passSessions} session(s)`} />
+                {(() => {
+                  const p = passes.find((y) => y.id === x.passId);
+                  return p ? <Row l="Sessions left" r={`${p.sessions - p.used} · till ${p.expiresOn}`} /> : null;
+                })()}
+                {x.base > 0 && <Row l="Time not covered" r={n(x.base)} />}
+              </>
+            ) : (
+              <Row l={`Time x ${x.visitors}`} r={n(x.base)} />
+            )}
             {x.ruleAdjust !== 0 && <Row l={x.ruleNames.join(", ") || "Rate rules"} r={n(x.ruleAdjust)} />}
             {x.overtimeFee > 0 && <Row l="Extra time" r={n(x.overtimeFee)} />}
             {x.discount > 0 && <Row l={pr ? `Promo ${pr.code}` : "Discount"} r={`-${n(x.discount)}`} />}

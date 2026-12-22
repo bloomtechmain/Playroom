@@ -177,6 +177,8 @@ CREATE TABLE tickets (
   complimentary boolean NOT NULL DEFAULT false,   -- free visit: full procedure, nothing charged, no income
   comp_note    text,                              -- why it was free / whose guest
   waived       numeric(14, 2),                    -- what the stay would have cost (set at check-out of a free visit)
+  pass_id      text,                              -- the play package that paid for this visit
+  pass_sessions integer,                          -- sessions it used
   seq          bigserial NOT NULL,
   CONSTRAINT tickets_code_unique UNIQUE (code)
 );
@@ -389,6 +391,39 @@ CREATE TABLE attendance (
 );
 CREATE INDEX attendance_employee_id_date_idx ON attendance (employee_id, date);
 
+-- play packages on offer: prepaid sessions (e.g. 10 × 1 hour valid 30 days), used up at check-out
+CREATE TABLE play_packages (
+  id              text PRIMARY KEY,
+  name            text NOT NULL,
+  sessions        integer NOT NULL CHECK (sessions > 0),
+  session_minutes integer NOT NULL CHECK (session_minutes > 0),
+  price           numeric(14, 2) NOT NULL,
+  valid_days      integer NOT NULL CHECK (valid_days > 0),
+  zone_ids        jsonb NOT NULL DEFAULT '[]',    -- play zones it can be used in; empty = every play zone
+  description     text NOT NULL DEFAULT '',
+  active          boolean NOT NULL DEFAULT true,
+  seq             bigserial NOT NULL
+);
+
+-- a package a customer bought: the terms are copied in, so changing the package later doesn't change it
+CREATE TABLE package_passes (
+  id              text PRIMARY KEY,
+  customer_id     text NOT NULL,
+  package_id      text NOT NULL,
+  name            text NOT NULL,
+  sessions        integer NOT NULL CHECK (sessions > 0),
+  used            integer NOT NULL DEFAULT 0 CHECK (used >= 0 AND used <= sessions),
+  session_minutes integer NOT NULL CHECK (session_minutes > 0),
+  zone_ids        jsonb NOT NULL DEFAULT '[]',
+  price           numeric(14, 2) NOT NULL,
+  method          text NOT NULL,
+  purchased_at    timestamptz NOT NULL,
+  expires_on      date NOT NULL,                  -- last day it can be used
+  sold_by         text NOT NULL,
+  seq             bigserial NOT NULL
+);
+CREATE INDEX package_passes_customer_id_idx ON package_passes (customer_id);
+
 -- training sessions the company ran or paid for, and who attended
 CREATE TABLE trainings (
   id           text PRIMARY KEY,
@@ -541,6 +576,10 @@ ALTER TABLE trainings ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS trainings_rev_idx ON trainings (rev);
 ALTER TABLE evaluations ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS evaluations_rev_idx ON evaluations (rev);
+ALTER TABLE play_packages ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS play_packages_rev_idx ON play_packages (rev);
+ALTER TABLE package_passes ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS package_passes_rev_idx ON package_passes (rev);
 
 -- deleted records, so screens can drop them too
 CREATE TABLE IF NOT EXISTS deleted_rows (

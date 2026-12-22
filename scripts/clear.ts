@@ -17,6 +17,7 @@ const DATA_TABLES = [
   "zones", "rate_plans", "price_rules", "promotions", "customers", "children", "tickets", "transactions",
   "products", "sales", "shifts", "refunds", "party_packages", "addons", "bookings", "expenses",
   "employees", "attendance", "payroll_runs", "activity", "backups", "trainings", "evaluations",
+  "play_packages", "package_passes",
   // messages queued for WhatsApp (the linked phone itself, in whatsapp_auth, stays linked)
   "whatsapp_messages",
 ];

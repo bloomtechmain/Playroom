@@ -8,6 +8,7 @@ import { useOccupancy, useNow } from "@/lib/hooks";
 import type { RatePlan, Ticket, Zone } from "@/lib/types";
 import { ageOf, cx, fmtTime, money, timeToMin } from "@/lib/utils";
 import { BLOCK_MINUTES, graceMinutes, guardianPrice } from "@/lib/pricing";
+import { PassHint } from "@/components/PlayPackages";
 import { Badge, Button, Card, Counter, Input, Meter, NoAccess, PageHeader, Select, SetupNeeded, Tabs, toast } from "@/components/ui";
 import { CustomerPicker } from "@/components/CustomerPicker";
 import { EntryTicket, PrintModal } from "@/components/Receipts";
@@ -194,6 +195,7 @@ function Desk({ playZones, coworkZones }: { playZones: Zone[]; coworkZones: Zone
                     {free || adultRate <= 0 ? "free entry, counted for safety" : `${money(adultRate)} per ${BLOCK_MINUTES} min each, charged on exit`}
                   </span>
                 </div>
+                {!free && <PassHint customerId={customer.id} zoneId={playZone.id} />}
                 {childAges.some((a) => (playZone.minAge != null && a < playZone.minAge) || (playZone.maxAge != null && a > playZone.maxAge)) && (
                   <p className="mt-3 flex items-center gap-2 text-sm text-[#a37812]">
                     <AlertTriangle size={15} /> One or more children are outside the {playZone.minAge}–{playZone.maxAge} age range for this zone.

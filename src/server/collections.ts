@@ -19,7 +19,7 @@ const SPEC = {
   children: ["children", "id guardianId name dob gender allergies"],
   tickets: [
     "tickets",
-    "id code customerId childIds visitors adults zoneId ratePlanId? minutes visitId? checkIn checkOut? status base ruleAdjust ruleNames promoId? discount loyaltyUsed overtimeFee total paid createdBy reprints bookingId? complimentary compNote? waived?",
+    "id code customerId childIds visitors adults zoneId ratePlanId? minutes visitId? checkIn checkOut? status base ruleAdjust ruleNames promoId? discount loyaltyUsed overtimeFee total paid createdBy reprints bookingId? complimentary compNote? waived? passId? passSessions?",
   ],
   transactions: ["transactions", "id at type method amount ref refLabel customerId? shiftId? userId discount revenueType?"],
   products: ["products", "id name category sku price cost stock reorderAt active"],
@@ -39,6 +39,8 @@ const SPEC = {
   evaluations: ["evaluations", "id employeeId period scores* notes evaluatedBy at"],
   payroll: ["payroll_runs", "id month status lines* createdAt paidAt? createdBy"],
   activity: ["activity", "id at userId module action detail before? after?"],
+  playPackages: ["play_packages", "id name sessions sessionMinutes price validDays zoneIds* description active"],
+  passes: ["package_passes", "id customerId packageId name sessions used sessionMinutes zoneIds* price method purchasedAt expiresOn soldBy"],
 } as const;
 
 export type CollectionKey = keyof typeof SPEC;

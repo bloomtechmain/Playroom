@@ -38,7 +38,10 @@ export const checkoutBody = z.object({
   /** null = best automatic promotion, "" = none */
   promoId: z.string().max(100).nullable().optional(),
   manualDiscount: money.optional(),
+  /** pay the play area from this play package */
+  passId: id.optional(),
 });
+export const sellPassBody = z.object({ customerId: id, packageId: id, method: payMethod });
 export const cancelBody = z.object({ reason: text(500).min(1), refundMethod: payMethod.optional() });
 
 export const saleBody = z.object({

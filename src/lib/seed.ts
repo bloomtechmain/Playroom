@@ -1,7 +1,7 @@
 import { addDays, addMinutes, differenceInCalendarDays, format, setHours, setMinutes, startOfDay, startOfMonth, subDays, endOfMonth, subMonths } from "date-fns";
 import { DEFAULT_ROLES } from "./permissions";
 import { stayQuote } from "./pricing";
-import type { Activity, Addon, Attendance, Booking, Child, Customer, Employee, Expense, PartyPackage, PayMethod, PayrollRun, PriceRule, Product, Promotion, RatePlan, RefundRequest, Role, Sale, Settings, Shift, Ticket, Transaction, User, Zone, Training, Evaluation } from "./types";
+import type { Activity, Addon, Attendance, Booking, Child, Customer, Employee, Expense, PackagePass, PartyPackage, PayMethod, PayrollRun, PlayPackage, PriceRule, Product, Promotion, RatePlan, RefundRequest, Role, Sale, Settings, Shift, Ticket, Transaction, User, Zone, Training, Evaluation } from "./types";
 import { calcPayLine } from "./payroll";
 import { shiftSummary } from "./shift";
 
@@ -30,6 +30,8 @@ export interface DB {
   activity: Activity[];
   trainings: Training[];
   evaluations: Evaluation[];
+  playPackages: PlayPackage[];
+  passes: PackagePass[];
   settings: Settings;
   seededAt: string;
 }
@@ -602,6 +604,11 @@ export function buildSeed(): DB {
     activity,
     trainings: [],
     evaluations: [],
+    playPackages: [
+      { id: "pp-basic", name: "Basic", sessions: 10, sessionMinutes: 60, price: 12000, validDays: 30, zoneIds: [], description: "10 one-hour play sessions, valid for 30 days", active: true },
+      { id: "pp-plus", name: "Plus", sessions: 20, sessionMinutes: 60, price: 22000, validDays: 30, zoneIds: [], description: "20 one-hour play sessions, valid for 30 days", active: true },
+    ],
+    passes: [],
     settings,
     seededAt: iso(now),
   };

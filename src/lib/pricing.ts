@@ -1,4 +1,4 @@
-import type { Booking, Child, PriceRule, Promotion, RatePlan, Settings, Ticket, Zone } from "./types";
+import type { Booking, Child, PackagePass, PriceRule, Promotion, RatePlan, Settings, Ticket, Zone } from "./types";
 import { ageOf, dkey, timeToMin } from "./utils";
 import { format } from "date-fns";
 
@@ -253,6 +253,63 @@ export function stayInputFor(
     childAges: data.children.filter((k) => t.childIds.includes(k.id)).map((k) => ageOf(k.dob)),
     member,
     priorVisits,
+  };
+}
+
+// ---------------------------------------------------------------- play packages
+
+/** Is this package usable today, in this zone? Returns why not, or null. */
+export function passProblem(p: PackagePass, zoneId: string, day: string): string | null {
+  if (p.used >= p.sessions) return "All its sessions are used";
+  if (day > p.expiresOn) return `Expired on ${p.expiresOn}`;
+  if (p.zoneIds.length && !p.zoneIds.includes(zoneId)) return "Not valid in this play area";
+  return null;
+}
+
+/** The customer's packages that can pay for a visit to this zone today, soonest to expire first. */
+export const usablePasses = (passes: PackagePass[], customerId: string, zoneId: string, day: string) =>
+  passes
+    .filter((p) => p.customerId === customerId && !passProblem(p, zoneId, day))
+    .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn) || a.purchasedAt.localeCompare(b.purchasedAt));
+
+export interface PassUse {
+  /** sessions taken from the package */
+  sessions: number;
+  /** child × 30-minute blocks the package covers, and those still charged at the normal rate */
+  coveredBlocks: number;
+  chargedBlocks: number;
+  /** what the covered time would have cost */
+  coveredValue: number;
+  /** the stay's price for what the package doesn't cover (promotions don't apply on a package visit) */
+  quote: StayQuote;
+}
+
+/**
+ * Pay a play stay from a package. The stay is first rounded into 30-minute blocks with the grace minutes
+ * (as for any visit); each child then uses one session for every whole session length in that time, at least
+ * one. Time left over, or children the package has no sessions left for, are charged at the normal rate.
+ * With 1-hour sessions and 10 grace minutes: 1h 10m = 1 session, 1h 11m = 1 session + 30 min, 1h 41m = 2 sessions.
+ * Day/time rules apply only to the part still charged. `q` must be priced without a promotion.
+ */
+export function applyPass(q: StayQuote, visitors: number, pass: Pick<PackagePass, "sessions" | "used" | "sessionMinutes">): PassUse {
+  const kids = Math.max(1, visitors);
+  const perSession = Math.max(1, Math.round(pass.sessionMinutes / BLOCK_MINUTES));
+  const perChild = Math.max(1, Math.floor(q.blocks / perSession));
+  const sessions = Math.min(perChild * kids, Math.max(0, pass.sessions - pass.used));
+  const allBlocks = q.blocks * kids;
+  const coveredBlocks = Math.min(sessions * perSession, allBlocks);
+  const chargedBlocks = allBlocks - coveredBlocks;
+  const price = q.plan?.price ?? 0;
+  const childBase = q.base - q.guardianFee;
+  const base = chargedBlocks * price + q.guardianFee;
+  const ruleAdjust = q.base > 0 ? Math.round((q.ruleAdjust * base) / q.base) : 0;
+  const total = Math.max(0, base + ruleAdjust);
+  return {
+    sessions,
+    coveredBlocks,
+    chargedBlocks,
+    coveredValue: Math.max(0, childBase - chargedBlocks * price),
+    quote: { ...q, base, ruleAdjust, discount: 0, promo: undefined, promoError: null, bonusMinutes: 0, total },
   };
 }
 

@@ -54,7 +54,9 @@ export function ticketDoc(tickets: Ticket[], copy?: boolean): PrintBlock[] {
     const z = st.zones.find((y) => y.id === x.zoneId);
     const pr = st.promotions.find((y) => y.id === x.promoId);
     out.push(hr, { type: "text", text: `${z?.name ?? ""} · ${x.visitors}${z?.kind === "play" ? ` kid(s)${x.adults ? ` + ${x.adults} adult(s)` : ""}` : " person(s)"}`, bold: true });
-    out.push(row(`Time x ${x.visitors}`, n(x.base)));
+    const pass = x.passId ? st.passes.find((p) => p.id === x.passId) : undefined;
+    if (x.passSessions) out.push(row(`Package ${pass?.name ?? ""}`.trim(), `${x.passSessions} session(s)`), ...(pass ? [row("Sessions left", `${pass.sessions - pass.used} · till ${pass.expiresOn}`)] : []));
+    if (!x.passSessions || x.base > 0) out.push(row(x.passSessions ? "Time not covered" : `Time x ${x.visitors}`, n(x.base)));
     if (x.ruleAdjust !== 0) out.push(row(x.ruleNames.join(", ") || "Rate rules", n(x.ruleAdjust)));
     if (x.overtimeFee > 0) out.push(row("Extra time", n(x.overtimeFee)));
     if (x.discount > 0) out.push(row(pr ? `Promo ${pr.code}` : "Discount", `-${n(x.discount)}`));

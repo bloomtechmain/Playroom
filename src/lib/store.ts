@@ -5,7 +5,7 @@ import { create } from "zustand";
 import type { DB } from "./seed";
 import type { Collections, CollectionKey, Item, Patch } from "./patch";
 import { NEWEST_FIRST } from "./patch";
-import type { Booking, Employee, PayMethod, RefundRequest, Sale, Settings, Ticket, User } from "./types";
+import type { Booking, Employee, PackagePass, PayMethod, RefundRequest, Sale, Settings, Ticket, User } from "./types";
 import { toast } from "@/components/ui";
 
 export type { CollectionKey } from "./patch";
@@ -72,7 +72,9 @@ interface State extends Collections {
   /** check in to one or two areas (play / co-work); returns one ticket per area */
   checkIn: (input: { customerId: string; childIds: string[]; adults: number; areas: { zoneId: string; visitors: number }[]; complimentary?: boolean; compNote?: string }) => Promise<Ticket[] | null>;
   /** check out the whole visit; returns its tickets as charged */
-  checkoutVisit: (id: string, opts: { method: PayMethod; points?: number; promoId?: string | null; manualDiscount?: number }) => Promise<Ticket[] | null>;
+  checkoutVisit: (id: string, opts: { method: PayMethod; points?: number; promoId?: string | null; manualDiscount?: number; passId?: string }) => Promise<Ticket[] | null>;
+  /** sell a play package (prepaid sessions) to a customer */
+  sellPass: (customerId: string, packageId: string, method: PayMethod) => Promise<PackagePass | null>;
   cancelTicket: (id: string, reason: string, refundMethod?: PayMethod) => Promise<boolean>;
   reprintTicket: (id: string) => Promise<boolean>;
 
@@ -103,7 +105,7 @@ interface State extends Collections {
 }
 
 const EMPTY: Collections = {
-  roles: [], users: [], zones: [], ratePlans: [], rules: [], promotions: [], customers: [], children: [], tickets: [], transactions: [], products: [], sales: [], packages: [], addons: [], bookings: [], shifts: [], refunds: [], expenses: [], employees: [], attendance: [], payroll: [], activity: [], trainings: [], evaluations: [],
+  roles: [], users: [], zones: [], ratePlans: [], rules: [], promotions: [], customers: [], children: [], tickets: [], transactions: [], products: [], sales: [], packages: [], addons: [], bookings: [], shifts: [], refunds: [], expenses: [], employees: [], attendance: [], payroll: [], activity: [], trainings: [], evaluations: [], playPackages: [], passes: [],
 };
 const EMPTY_SETTINGS = { holidays: [], backups: [] } as unknown as Settings;
 
@@ -318,6 +320,7 @@ export const useStore = create<State>()((set, get) => {
 
     checkIn: (input) => act<Ticket[]>("/api/tickets", input),
     checkoutVisit: (id, opts) => act<Ticket[]>(`/api/tickets/${id}/checkout`, opts),
+    sellPass: (customerId, packageId, method) => act<PackagePass>("/api/passes", { customerId, packageId, method }),
     cancelTicket: async (id, reason, refundMethod) => (await act(`/api/tickets/${id}/cancel`, { reason, refundMethod })) !== null,
     reprintTicket: async (id) => (await act(`/api/tickets/${id}/reprint`)) !== null,
 

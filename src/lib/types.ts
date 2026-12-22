@@ -149,6 +149,44 @@ export interface Ticket {
   compNote?: string;
   /** what the stay would have cost (filled in at check-out of a free visit) */
   waived?: number;
+  /** the play package that paid for (part of) this visit, and how many of its sessions it used */
+  passId?: string;
+  passSessions?: number;
+}
+
+/** A play package on offer: prepaid play sessions, e.g. 10 × 1 hour, valid 30 days from purchase. */
+export interface PlayPackage {
+  id: string;
+  name: string;
+  /** sessions included */
+  sessions: number;
+  /** length of one session (a multiple of 30 minutes) */
+  sessionMinutes: number;
+  price: number;
+  /** days it can be used, counted from the day it's bought (30 = monthly) */
+  validDays: number;
+  /** play zones it can be used in; empty = every play zone */
+  zoneIds: string[];
+  description: string;
+  active: boolean;
+}
+
+/** A package a customer bought. The terms are copied from the package at the time of sale. */
+export interface PackagePass {
+  id: string;
+  customerId: string;
+  packageId: string;
+  name: string;
+  sessions: number;
+  used: number;
+  sessionMinutes: number;
+  zoneIds: string[];
+  price: number;
+  method: PayMethod;
+  purchasedAt: string;
+  /** last day it can be used (yyyy-MM-dd) */
+  expiresOn: string;
+  soldBy: string;
 }
 
 export type TxType = "play" | "cowork" | "overtime" | "deposit" | "party" | "pos" | "topup" | "refund";

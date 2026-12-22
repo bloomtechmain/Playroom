@@ -190,6 +190,17 @@ const SCHEMAS: Partial<Record<CollectionKey, z.ZodType>> = {
     description: text(4000),
     employeeIds: z.array(id).max(1000),
   }),
+  playPackages: z.object({
+    id,
+    name,
+    sessions: z.number().int().min(1).max(1000),
+    sessionMinutes: z.number().int().min(30).max(720).multipleOf(30, "must be a multiple of 30 minutes"),
+    price: money,
+    validDays: z.number().int().min(1).max(3650),
+    zoneIds: ids,
+    description: text(1000),
+    active: z.boolean(),
+  }),
   evaluations: z.object({
     id,
     employeeId: id,
