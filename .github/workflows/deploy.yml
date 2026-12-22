@@ -1,0 +1,85 @@
+# Deploys to the Lightsail server whenever main changes (a push or a merged pull request).
+# It can also be started by hand: GitHub → Actions → "Deploy to Lightsail" → Run workflow.
+#
+# 1. check  — installs, type-checks, lints and builds the code on GitHub. If anything fails, nothing is deployed.
+# 2. deploy — runs scripts/deploy.sh, exactly like a deploy from a laptop: database backup, database
+#             upgrades, build next to the live version, switch over, restart.
+#
+# Needs one repository secret: LIGHTSAIL_SSH_KEY (the private SSH key for ubuntu@3.7.232.71).
+# See DEPLOYING.md.
+name: Deploy to Lightsail
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# never two deploys at the same time; a newer push waits for the running one to finish
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npx eslint src scripts
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          # the build only needs the setting to exist; it never connects (nothing listens on port 1)
+          DATABASE_URL: postgres://build:build@127.0.0.1:1/build
+
+  deploy:
+    name: Deploy to the server
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://3-7-232-71.sslip.io
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up the SSH key
+        env:
+          SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          if [ -z "$SSH_KEY" ]; then
+            echo "::error::The LIGHTSAIL_SSH_KEY secret is missing. See DEPLOYING.md, step 1."
+            exit 1
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/playroom_lightsail
+          chmod 600 ~/.ssh/playroom_lightsail
+          # the server's public host keys, so the connection can't be redirected to another machine
+          cp .github/lightsail_known_hosts ~/.ssh/known_hosts
+
+      - name: Deploy
+        run: bash scripts/deploy.sh
+
+      - name: Check the live site
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://3-7-232-71.sslip.io/login || true)
+            [ "$code" = "200" ] && echo "Live site answers 200" && exit 0
+            sleep 6
+          done
+          echo "::error::The live site did not answer after the deploy (last status: $code)."
+          exit 1
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f ~/.ssh/playroom_lightsail
