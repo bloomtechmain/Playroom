@@ -1,0 +1,3 @@
+# The server is Linux: keep LF everywhere, also when working or deploying from Windows
+* text=auto eol=lf
+*.cmd text eol=crlf
